@@ -137,7 +137,7 @@ def vk_identity(raw):
  return uid
 class H(BaseHTTPRequestHandler):
  def do_POST(self):
-  if self.path not in ('/api/state','/api/buy','/api/collect','/api/expand','/api/ack'):return self.send_error(404)
+  if self.path not in ('/api/state','/api/buy','/api/collect','/api/expand','/api/ack','/api/daily'):return self.send_error(404)
   try:
    n=int(self.headers.get('Content-Length',0))
    if n>16384:return self.send_error(413)
@@ -166,10 +166,17 @@ class H(BaseHTTPRequestHandler):
      if isinstance(photo,str) and len(photo)<=1024 and photo.startswith('https://'):
       p['photo']=photo
     ok=True
+    p=W['players'][k]
+    day=int(time.time()//86400)
+    if p.get('quest_day')!=day:p.update(quest_day=day,quest_buys=0,quest_claimed=False)
+    if self.path=='/api/daily':
+     ok=p.get('quest_buys',0)>=3 and not p.get('quest_claimed',False)
+     if ok:p['cash']+=500;p['quest_claimed']=True
     if self.path=='/api/buy':
      i=data.get('id')
      if type(i)!=int or not 0<=i<len(W['agents']):return self.send_error(400)
      ok=buy(k,i)
+     if ok:p['quest_buys']+=1
     p=W['players'][k]
     if self.path=='/api/ack':
      p['lost_count']=0;p['lost_compensation']=0
@@ -184,7 +191,7 @@ class H(BaseHTTPRequestHandler):
     for a in W['agents']:
      owner=a['owner']
      if owner is not None:counts[owner]=counts.get(owner,0)+1
-    out=dict(token=k,ok=ok,cash=p['cash'],pending=p.get('pending',0),lost_count=p.get('lost_count',0),lost_compensation=p.get('lost_compensation',0),limit=p.get('limit',1000),expand_cost=expansion_cost(p),income=r[k],name=p['name'],display_name=p.get('display_name',p['name']),photo=p.get('photo',''),rank=rank.index(k)+1,agents=[dict(id=a['id'],name=a['name'],price=a['price'],income=a['income'],mine=a['owner']==k,owner=W['players'][a['owner']]['name']+(' · ИИ' if W['players'][a['owner']]['bot'] else '') if a['owner'] in W['players'] else 'Свободен') for a in W['agents']],ranking=[dict(name=W['players'][x]['name'],display_name=W['players'][x].get('display_name',W['players'][x]['name']),photo=W['players'][x].get('photo',''),capital=W['players'][x]['cash'],count=counts.get(x,0),bot=W['players'][x]['bot'],income=r[x],mine=x==k) for x in rank])
+    out=dict(token=k,ok=ok,quest_buys=p.get('quest_buys',0),quest_claimed=p.get('quest_claimed',False),cash=p['cash'],pending=p.get('pending',0),lost_count=p.get('lost_count',0),lost_compensation=p.get('lost_compensation',0),limit=p.get('limit',1000),expand_cost=expansion_cost(p),income=r[k],name=p['name'],display_name=p.get('display_name',p['name']),photo=p.get('photo',''),rank=rank.index(k)+1,agents=[dict(id=a['id'],name=a['name'],price=a['price'],income=a['income'],mine=a['owner']==k,owner=W['players'][a['owner']]['name']+(' · ИИ' if W['players'][a['owner']]['bot'] else '') if a['owner'] in W['players'] else 'Свободен') for a in W['agents']],ranking=[dict(name=W['players'][x]['name'],display_name=W['players'][x].get('display_name',W['players'][x]['name']),photo=W['players'][x].get('photo',''),capital=W['players'][x]['cash'],count=counts.get(x,0),bot=W['players'][x]['bot'],income=r[x],mine=x==k) for x in rank])
     market_tag=hashlib.sha256(json.dumps(out['agents'],ensure_ascii=False,separators=(',',':')).encode()).hexdigest()
     out['market_tag']=market_tag
     if data.get('market_tag')==market_tag:out.pop('agents')
