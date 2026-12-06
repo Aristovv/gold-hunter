@@ -280,7 +280,7 @@ class H(BaseHTTPRequestHandler):
      if action=='start':
       mode=data.get('expedition_mode')
       missions={'scout':(900,0.25,'Разведка'),'supply':(3600,0.9,'Снабжение'),'operation':(14400,3.2,'Дальняя операция')}
-      if active and not active.get('claimed') and active.get('ends',0)>time.time():
+      if active and not active.get('claimed'):
        ok=False;expedition_message='Экспедиция уже выполняется'
       elif mode not in missions or rates().get(k,0)<=0:
        ok=False;expedition_message='Нужны действующие агенты для экспедиции'
