@@ -1,0 +1,61 @@
+import json, time, sqlite3, secrets, random, threading, os
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+DB=os.environ.get('GOSPODSTVO_DB','/var/lib/gospodstvo/world.db')
+os.makedirs(os.path.dirname(DB),exist_ok=True)
+lock=threading.RLock()
+db=sqlite3.connect(DB,check_same_thread=False)
+db.execute('CREATE TABLE IF NOT EXISTS world (id INTEGER PRIMARY KEY, data TEXT)')
+row=db.execute('SELECT data FROM world WHERE id=1').fetchone()
+names=['Алекс','Макс','Виктор','Роман','Даниил','Артур','Марк','Лев','Игорь','Олег']
+W=json.loads(row[0]) if row else dict(last=time.time(),players={str(i):dict(name=names[i%10]+' '+str(i+1),cash=10000,bot=True) for i in range(500)},agents=[dict(id=i,name='Агент '+str(i+1),price=1000+i*i//8,income=50+i*i//160,owner=None) for i in range(500)])
+def save():
+ db.execute('INSERT OR REPLACE INTO world VALUES (1,?)',(json.dumps(W,ensure_ascii=False),));db.commit()
+def rates():
+ r={k:500 for k in W['players']}
+ for a in W['agents']:
+  if a['owner'] in r:r[a['owner']]+=a['income']
+ return r
+def tick():
+ now=time.time();dt=max(0,now-W['last'])/3600
+ for k,r in rates().items():W['players'][k]['cash']+=r*dt
+ W['last']=now
+def buy(k,i):
+ a=W['agents'][i];p=W['players'][k]
+ if a['owner']==k or p['cash']<a['price']:return False
+ p['cash']-=a['price']
+ if a['owner'] in W['players']:W['players'][a['owner']]['cash']+=a['price']*.9
+ a['owner']=k;a['price']=(a['price']*12+9)//10
+ return True
+def bots():
+ while True:
+  time.sleep(10)
+  with lock:
+   tick();k=str(random.randrange(500));p=W['players'][k]
+   choices=[a for a in W['agents'] if a['owner']!=k and a['price']<=p['cash']]
+   if choices:buy(k,max(random.sample(choices,min(12,len(choices))),key=lambda a:a['income']/a['price'])['id'])
+   save()
+class H(BaseHTTPRequestHandler):
+ def do_POST(self):
+  if self.path not in ('/api/state','/api/buy'):return self.send_error(404)
+  try:
+   n=int(self.headers.get('Content-Length',0))
+   if n>4096:return self.send_error(413)
+   data=json.loads(self.rfile.read(n) or b'{}')
+   with lock:
+    tick();k=data.get('token')
+    if not isinstance(k,str) or k not in W['players'] or W['players'][k]['bot']:
+     if self.path!='/api/state':return self.send_error(401)
+     k=secrets.token_urlsafe(32);W['players'][k]=dict(name='Игрок '+str(len(W['players'])-499),cash=10000,bot=False)
+    ok=True
+    if self.path=='/api/buy':
+     i=data.get('id')
+     if type(i)!=int or not 0<=i<len(W['agents']):return self.send_error(400)
+     ok=buy(k,i)
+    r=rates();p=W['players'][k];rank=sorted(W['players'],key=lambda x:r[x],reverse=True)
+    out=dict(token=k,ok=ok,cash=p['cash'],income=r[k],name=p['name'],rank=rank.index(k)+1,agents=[dict(id=a['id'],name=a['name'],price=a['price'],income=a['income'],mine=a['owner']==k,owner=W['players'][a['owner']]['name']+(' · ИИ' if W['players'][a['owner']]['bot'] else '') if a['owner'] in W['players'] else 'Свободен') for a in W['agents']],ranking=[dict(name=W['players'][x]['name'],bot=W['players'][x]['bot'],income=r[x],mine=x==k) for x in rank[:100]])
+    save()
+   body=json.dumps(out,ensure_ascii=False).encode();self.send_response(200);self.send_header('Content-Type','application/json; charset=utf-8');self.send_header('Cache-Control','no-store');self.send_header('Content-Length',str(len(body)));self.end_headers();self.wfile.write(body)
+  except (ValueError,TypeError,KeyError):self.send_error(400)
+if __name__=='__main__':
+ threading.Thread(target=bots,daemon=True).start()
+ ThreadingHTTPServer(('127.0.0.1',8096),H).serve_forever()
