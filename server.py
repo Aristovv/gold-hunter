@@ -36,6 +36,16 @@ if W.get('economy_version',0)<2:
   a['income']=agent_income(a['id'])
  W['economy_version']=2
  save()
+# Expand the market without changing existing agents or holdings.
+if W.get('economy_version',0)<3:
+ tick()
+ for i in range(len(W['agents']),2000):
+  t=(i-500)/1499
+  income=65+int(435*t**1.5)
+  price=income*(500+int(220*t))
+  W['agents'].append(dict(id=i,name='Агент '+str(i+1),price=price,income=income,owner=None))
+ W['economy_version']=3
+ save()
 def buy(k,i):
  a=W['agents'][i];p=W['players'][k]
  if a['owner']==k or p['cash']<a['price']:return False
