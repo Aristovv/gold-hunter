@@ -8,6 +8,12 @@ db.execute('CREATE TABLE IF NOT EXISTS world (id INTEGER PRIMARY KEY, data TEXT)
 row=db.execute('SELECT data FROM world WHERE id=1').fetchone()
 names=['Алекс','Макс','Виктор','Роман','Даниил','Артур','Марк','Лев','Игорь','Олег']
 W=json.loads(row[0]) if row else dict(last=time.time(),players={str(i):dict(name=names[i%10]+' '+str(i+1),cash=10000,bot=True) for i in range(500)},agents=[dict(id=i,name='Агент '+str(i+1),price=1000+i*i//8,income=50+i*i//160,owner=None) for i in range(500)])
+# Migrate legacy AI competitors into passive market inventory.
+for a in W['agents']:
+ if a['owner'] in W['players'] and W['players'][a['owner']]['bot']:
+  a['owner']=None
+  a['price']=1000+a['id']*a['id']//8
+W['players']={k:p for k,p in W['players'].items() if not p['bot']}
 def save():
  db.execute('INSERT OR REPLACE INTO world VALUES (1,?)',(json.dumps(W,ensure_ascii=False),));db.commit()
 def rates():
@@ -26,14 +32,6 @@ def buy(k,i):
  if a['owner'] in W['players']:W['players'][a['owner']]['cash']+=a['price']*.9
  a['owner']=k;a['price']=(a['price']*12+9)//10
  return True
-def bots():
- while True:
-  time.sleep(10)
-  with lock:
-   tick();k=str(random.randrange(500));p=W['players'][k]
-   choices=[a for a in W['agents'] if a['owner']!=k and a['price']<=p['cash']]
-   if choices:buy(k,max(random.sample(choices,min(12,len(choices))),key=lambda a:a['income']/a['price'])['id'])
-   save()
 class H(BaseHTTPRequestHandler):
  def do_POST(self):
   if self.path not in ('/api/state','/api/buy'):return self.send_error(404)
@@ -45,7 +43,7 @@ class H(BaseHTTPRequestHandler):
     tick();k=data.get('token')
     if not isinstance(k,str) or k not in W['players'] or W['players'][k]['bot']:
      if self.path!='/api/state':return self.send_error(401)
-     k=secrets.token_urlsafe(32);W['players'][k]=dict(name='Игрок '+str(len(W['players'])-499),cash=10000,bot=False)
+     k=secrets.token_urlsafe(32);W['players'][k]=dict(name='Игрок '+str(len(W['players'])+1),cash=10000,bot=False)
     ok=True
     if self.path=='/api/buy':
      i=data.get('id')
@@ -57,5 +55,5 @@ class H(BaseHTTPRequestHandler):
    body=json.dumps(out,ensure_ascii=False).encode();self.send_response(200);self.send_header('Content-Type','application/json; charset=utf-8');self.send_header('Cache-Control','no-store');self.send_header('Content-Length',str(len(body)));self.end_headers();self.wfile.write(body)
   except (ValueError,TypeError,KeyError):self.send_error(400)
 if __name__=='__main__':
- threading.Thread(target=bots,daemon=True).start()
+ save()
  ThreadingHTTPServer(('127.0.0.1',int(os.environ.get('GOSPODSTVO_PORT','18196'))),H).serve_forever()
