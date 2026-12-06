@@ -58,4 +58,4 @@ class H(BaseHTTPRequestHandler):
   except (ValueError,TypeError,KeyError):self.send_error(400)
 if __name__=='__main__':
  threading.Thread(target=bots,daemon=True).start()
- ThreadingHTTPServer(('127.0.0.1',8096),H).serve_forever()
+ ThreadingHTTPServer(('127.0.0.1',int(os.environ.get('GOSPODSTVO_PORT','18196'))),H).serve_forever()
