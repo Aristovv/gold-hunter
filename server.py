@@ -143,7 +143,7 @@ def vk_identity(raw):
  return uid
 class H(BaseHTTPRequestHandler):
  def do_POST(self):
-  if self.path not in ('/api/state','/api/buy','/api/collect','/api/expand','/api/ack','/api/daily'):return self.send_error(404)
+  if self.path not in ('/api/state','/api/buy','/api/collect','/api/expand','/api/ack','/api/daily','/api/achievement'):return self.send_error(404)
   try:
    n=int(self.headers.get('Content-Length',0))
    if n>16384:return self.send_error(413)
@@ -197,8 +197,15 @@ class H(BaseHTTPRequestHandler):
     for a in W['agents']:
      owner=a['owner']
      if owner is not None:counts[owner]=counts.get(owner,0)+1
+    milestones=[('agents10','Приобрести 10 агентов',10,500,'count'),('agents50','Владеть 50 агентами',50,2000,'count'),('agents100','Владеть 100 агентами',100,5000,'count'),('income100','Доход 100 ₽/час',100,2500,'income'),('income500','Доход 500 ₽/час',500,10000,'income'),('income1000','Доход 1 000 ₽/час',1000,20000,'income')]
+    claimed=p.setdefault('achievements',[])
+    achievements=[dict(id=i,title=t,goal=g,reward=w,progress=counts.get(k,0) if m=='count' else r[k],claimed=i in claimed) for i,t,g,w,m in milestones]
+    if self.path=='/api/achievement':
+     a=next((a for a in achievements if a['id']==data.get('achievement')),None)
+     ok=bool(a and not a['claimed'] and a['progress']>=a['goal'])
+     if ok:p['cash']+=a['reward'];claimed.append(a['id']);a['claimed']=True
     featured=offers()
-    out=dict(token=k,ok=ok,quest_buys=p.get('quest_buys',0),quest_claimed=p.get('quest_claimed',False),cash=p['cash'],pending=p.get('pending',0),lost_count=p.get('lost_count',0),lost_compensation=p.get('lost_compensation',0),limit=p.get('limit',1000),expand_cost=expansion_cost(p),income=r[k],name=p['name'],display_name=p.get('display_name',p['name']),photo=p.get('photo',''),rank=rank.index(k)+1,agents=[dict(id=a['id'],name=a['name'],price=max(1,a['price']*85//100) if a['owner'] is None and a['id'] in featured else a['price'],offer=a['owner'] is None and a['id'] in featured,income=a['income'],mine=a['owner']==k,owner=W['players'][a['owner']]['name']+(' · ИИ' if W['players'][a['owner']]['bot'] else '') if a['owner'] in W['players'] else 'Свободен') for a in W['agents']],ranking=[dict(name=W['players'][x]['name'],display_name=W['players'][x].get('display_name',W['players'][x]['name']),photo=W['players'][x].get('photo',''),capital=W['players'][x]['cash'],count=counts.get(x,0),bot=W['players'][x]['bot'],income=r[x],mine=x==k) for x in rank])
+    out=dict(token=k,ok=ok,achievements=achievements,quest_buys=p.get('quest_buys',0),quest_claimed=p.get('quest_claimed',False),cash=p['cash'],pending=p.get('pending',0),lost_count=p.get('lost_count',0),lost_compensation=p.get('lost_compensation',0),limit=p.get('limit',1000),expand_cost=expansion_cost(p),income=r[k],name=p['name'],display_name=p.get('display_name',p['name']),photo=p.get('photo',''),rank=rank.index(k)+1,agents=[dict(id=a['id'],name=a['name'],price=max(1,a['price']*85//100) if a['owner'] is None and a['id'] in featured else a['price'],offer=a['owner'] is None and a['id'] in featured,income=a['income'],mine=a['owner']==k,owner=W['players'][a['owner']]['name']+(' · ИИ' if W['players'][a['owner']]['bot'] else '') if a['owner'] in W['players'] else 'Свободен') for a in W['agents']],ranking=[dict(name=W['players'][x]['name'],display_name=W['players'][x].get('display_name',W['players'][x]['name']),photo=W['players'][x].get('photo',''),capital=W['players'][x]['cash'],count=counts.get(x,0),bot=W['players'][x]['bot'],income=r[x],mine=x==k) for x in rank])
     market_tag=hashlib.sha256(json.dumps(out['agents'],ensure_ascii=False,separators=(',',':')).encode()).hexdigest()
     out['market_tag']=market_tag
     if data.get('market_tag')==market_tag:out.pop('agents')
