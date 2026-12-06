@@ -1,4 +1,6 @@
 import json, time, sqlite3, secrets, random, threading, os
+import hmac, hashlib, base64
+from urllib.parse import parse_qsl, urlencode
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 DB=os.environ.get('GOSPODSTVO_DB','/var/lib/gospodstvo/world.db')
 os.makedirs(os.path.dirname(DB),exist_ok=True)
@@ -117,15 +119,41 @@ def buy(k,i):
  a['owner']=k;a['price']=(a['price']*12+9)//10
  replenish()
  return True
+def vk_identity(raw):
+ if not isinstance(raw,str) or len(raw)>12000:return None
+ pairs=parse_qsl(raw.lstrip('?'),keep_blank_values=True)
+ if len(dict(pairs))!=len(pairs):return None
+ p=dict(pairs)
+ secret=os.environ.get('VK_APP_SECRET')
+ if not secret or p.get('vk_app_id')!=os.environ.get('VK_APP_ID'):return None
+ msg=urlencode(sorted((k,v) for k,v in pairs if k.startswith('vk_')))
+ sig=base64.urlsafe_b64encode(hmac.new(secret.encode(),msg.encode(),hashlib.sha256).digest()).decode().rstrip('=')
+ if not hmac.compare_digest(sig,p.get('sign','')):return None
+ uid=p.get('vk_user_id','')
+ if not uid.isascii() or not uid.isdigit() or int(uid)<=0:return None
+ try:
+  if abs(time.time()-int(p['vk_ts']))>86400:return None
+ except (KeyError,ValueError):return None
+ return uid
 class H(BaseHTTPRequestHandler):
  def do_POST(self):
   if self.path not in ('/api/state','/api/buy','/api/collect','/api/expand','/api/ack'):return self.send_error(404)
   try:
    n=int(self.headers.get('Content-Length',0))
-   if n>4096:return self.send_error(413)
+   if n>16384:return self.send_error(413)
    data=json.loads(self.rfile.read(n) or b'{}')
    with lock:
     tick();k=data.get('token')
+    if data.get('vk_launch'):
+     uid=vk_identity(data['vk_launch'])
+     if not uid:return self.send_error(401)
+     k=next((x for x,p in W['players'].items() if p.get('vk_id')==uid),None)
+     if k is None:
+      if self.path!='/api/state':return self.send_error(401)
+      k=secrets.token_urlsafe(32)
+      W['players'][k]=dict(name='VK '+uid,cash=10000,bot=False,vk_id=uid)
+    elif isinstance(k,str) and W['players'].get(k,{}).get('vk_id'):
+     return self.send_error(401)
     if not isinstance(k,str) or k not in W['players'] or W['players'][k]['bot']:
      if self.path!='/api/state':return self.send_error(401)
      k=secrets.token_urlsafe(32);W['players'][k]=dict(name='Игрок '+str(len(W['players'])+1),cash=10000,bot=False)
