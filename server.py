@@ -224,6 +224,7 @@ class H(BaseHTTPRequestHandler):
      owner=a['owner']
      if owner is not None:counts[owner]=counts.get(owner,0)+1
     milestones=[('agents10','Приобрести 10 агентов',10,500,'count'),('agents50','Владеть 50 агентами',50,2000,'count'),('agents100','Владеть 100 агентами',100,5000,'count'),('income100','Доход 100 ₽/час',100,2500,'income'),('income500','Доход 500 ₽/час',500,10000,'income'),('income1000','Доход 1 000 ₽/час',1000,20000,'income')]
+    milestones.extend(('influence'+str(l),'Влияние: уровень '+str(l),5*(l-1)**2,250*l,'income') for l in [5,10,15,20,25,30,35,40,45,50])
     claimed=p.setdefault('achievements',[])
     achievements=[dict(id=i,title=t,goal=g,reward=w,progress=counts.get(k,0) if m=='count' else r[k],claimed=i in claimed) for i,t,g,w,m in milestones]
     if self.path=='/api/achievement':
