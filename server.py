@@ -88,6 +88,20 @@ if W.get('economy_version',0)<7:
  for p in W['players'].values():p['limit']=min(50000,((p.get('limit',1000)+999)//1000)*1000)
  W['economy_version']=7
  save()
+# Expand gradually to 100000 agents as existing inventory is acquired.
+def replenish():
+ total=len(W['agents'])
+ free=sum(a['owner'] is None for a in W['agents'])
+ if free>=2500 or total>=100000:return
+ anchors=[(1,247),(2,553),(5,1987),(10,5039),(25,19973),(50,74983),(100,249817),(200,1001387),(300,3990987),(400,15003819),(500,49987317)]
+ for i in range(total,min(total+1000,100000)):
+  t=((i*7919)%10000)/9999
+  income=1+int(499*t**4)
+  for (lo,p),(hi,q) in zip(anchors,anchors[1:]):
+   if income<=hi:
+    price=int(p*(q/p)**((income-lo)/(hi-lo))*(0.94+((i*3571)%1201)/10000))
+    break
+  W['agents'].append(dict(id=i,name='Агент '+str(i+1),price=price,income=income,owner=None))
 def expansion_cost(p):
  n=p.get('limit',1000)//1000
  return 249873*n*n+137*n+19
@@ -97,6 +111,7 @@ def buy(k,i):
  p['cash']-=a['price']
  if a['owner'] in W['players']:W['players'][a['owner']]['cash']+=a['price']*.7
  a['owner']=k;a['price']=(a['price']*12+9)//10
+ replenish()
  return True
 class H(BaseHTTPRequestHandler):
  def do_POST(self):
