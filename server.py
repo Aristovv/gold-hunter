@@ -181,7 +181,7 @@ for hours,votes in [(1,5),(6,25),(12,45),(24,80)]:
 SHOP_PRODUCTS['limit_1000']=dict(title='Расширение лимита на 1000',price=150,kind='limit',amount=1000)
 class H(BaseHTTPRequestHandler):
  def do_POST(self):
-  if self.path not in ('/api/state','/api/buy','/api/collect','/api/expand','/api/ack','/api/daily','/api/achievement','/api/contract','/api/promo'):return self.send_error(404)
+  if self.path not in ('/api/state','/api/buy','/api/collect','/api/expand','/api/ack','/api/daily','/api/achievement','/api/contract','/api/promo','/api/admin'):return self.send_error(404)
   try:
    n=int(self.headers.get('Content-Length',0))
    if n>16384:return self.send_error(413)
@@ -213,6 +213,25 @@ class H(BaseHTTPRequestHandler):
     p=W['players'][k]
     day=int(time.time()//86400)
     if p.get('quest_day')!=day:p.update(quest_day=day,quest_buys=0,quest_claimed=False)
+    is_admin=bool(p.get('vk_id') and p['vk_id'] in os.environ.get('GOSPODSTVO_ADMIN_IDS','').split(','))
+    admin_result=None
+    if self.path=='/api/admin':
+     if not is_admin:return self.send_error(403)
+     action=data.get('action')
+     if action=='create_promo':
+      code=data.get('code','')
+      reward=data.get('reward');uses=data.get('uses');days=data.get('days')
+      if not isinstance(code,str) or not code.isascii() or not 3<=len(code)<=40 or not all(c.isalnum() or c in '-_' for c in code) or any(type(v)!=int for v in (reward,uses,days)) or not (1<=reward<=10000000 and 1<=uses<=100000 and 1<=days<=365):return self.send_error(400)
+      code=code.upper();promos=W.setdefault('promos',{})
+      if code in promos:return self.send_error(409)
+      promos[code]=dict(reward=reward,remaining=uses,expires=int(time.time())+days*86400)
+     elif action=='disable_promo':
+      code=data.get('code')
+      if not isinstance(code,str) or code not in W.get('promos',{}):return self.send_error(400)
+      W['promos'][code]['expires']=0
+     elif action not in ('list','search'):return self.send_error(400)
+     query=str(data.get('query',''))[:100].casefold()
+     admin_result=dict(promos=W.get('promos',{}),players=[dict(vk_id=x.get('vk_id'),name=x.get('display_name',x['name']),cash=x['cash']) for x in W['players'].values() if x.get('vk_id') and query and (query in x.get('display_name',x['name']).casefold() or query==x['vk_id'])][:50])
     promo_message=''
     if self.path=='/api/promo':
      code=data.get('promo','')
@@ -266,7 +285,7 @@ class H(BaseHTTPRequestHandler):
      ok=bool(a and not a['claimed'] and a['progress']>=a['goal'])
      if ok:p['cash']+=a['reward'];claimed.append(a['id']);a['claimed']=True
     featured=offers()
-    out=dict(token=k,ok=ok,promo_message=promo_message,contracts=contracts,contract_end=(day+1)*86400,weekly_contract_end=(((day+3)//7+1)*7-3)*86400,shop_products=SHOP_PRODUCTS,shop_checkout_enabled=False,boost_until=p.get('boost_until',0),immunity_until=p.get('immunity_until',0),effective_income=r[k]*(2 if p.get('boost_until',0)>time.time() else 1),race_end=(W['race_week']+1)*604800-259200,achievements=achievements,quest_buys=p.get('quest_buys',0),quest_claimed=p.get('quest_claimed',False),cash=p['cash'],pending=p.get('pending',0),lost_count=p.get('lost_count',0),lost_compensation=p.get('lost_compensation',0),limit=p.get('limit',1000),expand_cost=expansion_cost(p),income=r[k],name=p['name'],display_name=p.get('display_name',p['name']),photo=p.get('photo',''),rank=rank.index(k)+1,agents=[dict(id=a['id'],name=a['name'],price=max(1,a['price']*85//100) if a['owner'] is None and a['id'] in featured else a['price'],offer=a['owner'] is None and a['id'] in featured,protected_until=max(a.get('protected_until',0),W['players'].get(a['owner'],{}).get('immunity_until',0)),income=a['income'],mine=a['owner']==k,owner=W['players'][a['owner']]['name']+(' · ИИ' if W['players'][a['owner']]['bot'] else '') if a['owner'] in W['players'] else 'Свободен') for a in W['agents']],ranking=[dict(race_score=W['players'][x].get('race_score',0),name=W['players'][x]['name'],display_name=W['players'][x].get('display_name',W['players'][x]['name']),photo=W['players'][x].get('photo',''),capital=W['players'][x]['cash'],count=counts.get(x,0),bot=W['players'][x]['bot'],income=r[x],mine=x==k) for x in rank])
+    out=dict(token=k,ok=ok,is_admin=is_admin,admin_result=admin_result,promo_message=promo_message,contracts=contracts,contract_end=(day+1)*86400,weekly_contract_end=(((day+3)//7+1)*7-3)*86400,shop_products=SHOP_PRODUCTS,shop_checkout_enabled=False,boost_until=p.get('boost_until',0),immunity_until=p.get('immunity_until',0),effective_income=r[k]*(2 if p.get('boost_until',0)>time.time() else 1),race_end=(W['race_week']+1)*604800-259200,achievements=achievements,quest_buys=p.get('quest_buys',0),quest_claimed=p.get('quest_claimed',False),cash=p['cash'],pending=p.get('pending',0),lost_count=p.get('lost_count',0),lost_compensation=p.get('lost_compensation',0),limit=p.get('limit',1000),expand_cost=expansion_cost(p),income=r[k],name=p['name'],display_name=p.get('display_name',p['name']),photo=p.get('photo',''),rank=rank.index(k)+1,agents=[dict(id=a['id'],name=a['name'],price=max(1,a['price']*85//100) if a['owner'] is None and a['id'] in featured else a['price'],offer=a['owner'] is None and a['id'] in featured,protected_until=max(a.get('protected_until',0),W['players'].get(a['owner'],{}).get('immunity_until',0)),income=a['income'],mine=a['owner']==k,owner=W['players'][a['owner']]['name']+(' · ИИ' if W['players'][a['owner']]['bot'] else '') if a['owner'] in W['players'] else 'Свободен') for a in W['agents']],ranking=[dict(race_score=W['players'][x].get('race_score',0),name=W['players'][x]['name'],display_name=W['players'][x].get('display_name',W['players'][x]['name']),photo=W['players'][x].get('photo',''),capital=W['players'][x]['cash'],count=counts.get(x,0),bot=W['players'][x]['bot'],income=r[x],mine=x==k) for x in rank])
     market_tag=hashlib.sha256(json.dumps(out['agents'],ensure_ascii=False,separators=(',',':')).encode()).hexdigest()
     out['market_tag']=market_tag
     if data.get('market_tag')==market_tag:out.pop('agents')
