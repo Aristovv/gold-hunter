@@ -142,6 +142,14 @@ def buy(k,i):
  a['protected_until']=int(time.time())+1800
  replenish()
  return True
+def contracts_for(p,day,income):
+ if p.get('contract_day')!=day:
+  scale=max(1,min(10,int((income/100)**0.5)+1))
+  pool=[('buy','Приобрести агентов',5*scale,500*scale),('income','Увеличить доход покупками',5*scale,250*scale),('free','Нанять свободных агентов',3*scale,300*scale),('take','Перекупить чужих агентов',scale,500*scale)]
+  if income>=100:pool.append(('rare','Приобрести редких или лучших агентов',scale,1000*scale))
+  chosen=random.sample(pool,3)
+  p.update(contract_day=day,contracts=[dict(id=i,title=t,goal=g,reward=w,progress=0,claimed=False) for i,t,g,w in chosen])
+ return p['contracts']
 def vk_identity(raw):
  if not isinstance(raw,str) or len(raw)>12000:return None
  pairs=parse_qsl(raw.lstrip('?'),keep_blank_values=True)
@@ -169,7 +177,7 @@ for hours,votes in [(1,5),(6,25),(12,45),(24,80)]:
 SHOP_PRODUCTS['limit_1000']=dict(title='Расширение лимита на 1000',price=150,kind='limit',amount=1000)
 class H(BaseHTTPRequestHandler):
  def do_POST(self):
-  if self.path not in ('/api/state','/api/buy','/api/collect','/api/expand','/api/ack','/api/daily','/api/achievement'):return self.send_error(404)
+  if self.path not in ('/api/state','/api/buy','/api/collect','/api/expand','/api/ack','/api/daily','/api/achievement','/api/contract'):return self.send_error(404)
   try:
    n=int(self.headers.get('Content-Length',0))
    if n>16384:return self.send_error(413)
@@ -201,14 +209,23 @@ class H(BaseHTTPRequestHandler):
     p=W['players'][k]
     day=int(time.time()//86400)
     if p.get('quest_day')!=day:p.update(quest_day=day,quest_buys=0,quest_claimed=False)
+    contracts=contracts_for(p,day,rates()[k])
+    if self.path=='/api/contract':
+     c=next((c for c in contracts if c['id']==data.get('contract') and not c['claimed'] and c['progress']>=c['goal']),None)
+     ok=c is not None
+     if ok:p['cash']+=c['reward'];c['claimed']=True
     if self.path=='/api/daily':
      ok=p.get('quest_buys',0)>=3 and not p.get('quest_claimed',False)
      if ok:p['cash']+=500;p['quest_claimed']=True
     if self.path=='/api/buy':
      i=data.get('id')
      if type(i)!=int or not 0<=i<len(W['agents']):return self.send_error(400)
+     old_owner=W['agents'][i]['owner'];income=W['agents'][i]['income']
      ok=buy(k,i)
-     if ok:p['quest_buys']+=1
+     if ok:
+      p['quest_buys']+=1
+      increments=dict(buy=1,income=income,free=int(old_owner is None),take=int(old_owner is not None),rare=int(income>=20))
+      for c in contracts:c['progress']=min(c['goal'],c['progress']+increments[c['id']])
     p=W['players'][k]
     if self.path=='/api/ack':
      p['lost_count']=0;p['lost_compensation']=0
@@ -232,7 +249,7 @@ class H(BaseHTTPRequestHandler):
      ok=bool(a and not a['claimed'] and a['progress']>=a['goal'])
      if ok:p['cash']+=a['reward'];claimed.append(a['id']);a['claimed']=True
     featured=offers()
-    out=dict(token=k,ok=ok,shop_products=SHOP_PRODUCTS,shop_checkout_enabled=False,boost_until=p.get('boost_until',0),immunity_until=p.get('immunity_until',0),effective_income=r[k]*(2 if p.get('boost_until',0)>time.time() else 1),race_end=(W['race_week']+1)*604800-259200,achievements=achievements,quest_buys=p.get('quest_buys',0),quest_claimed=p.get('quest_claimed',False),cash=p['cash'],pending=p.get('pending',0),lost_count=p.get('lost_count',0),lost_compensation=p.get('lost_compensation',0),limit=p.get('limit',1000),expand_cost=expansion_cost(p),income=r[k],name=p['name'],display_name=p.get('display_name',p['name']),photo=p.get('photo',''),rank=rank.index(k)+1,agents=[dict(id=a['id'],name=a['name'],price=max(1,a['price']*85//100) if a['owner'] is None and a['id'] in featured else a['price'],offer=a['owner'] is None and a['id'] in featured,protected_until=max(a.get('protected_until',0),W['players'].get(a['owner'],{}).get('immunity_until',0)),income=a['income'],mine=a['owner']==k,owner=W['players'][a['owner']]['name']+(' · ИИ' if W['players'][a['owner']]['bot'] else '') if a['owner'] in W['players'] else 'Свободен') for a in W['agents']],ranking=[dict(race_score=W['players'][x].get('race_score',0),name=W['players'][x]['name'],display_name=W['players'][x].get('display_name',W['players'][x]['name']),photo=W['players'][x].get('photo',''),capital=W['players'][x]['cash'],count=counts.get(x,0),bot=W['players'][x]['bot'],income=r[x],mine=x==k) for x in rank])
+    out=dict(token=k,ok=ok,contracts=contracts,contract_end=(day+1)*86400,shop_products=SHOP_PRODUCTS,shop_checkout_enabled=False,boost_until=p.get('boost_until',0),immunity_until=p.get('immunity_until',0),effective_income=r[k]*(2 if p.get('boost_until',0)>time.time() else 1),race_end=(W['race_week']+1)*604800-259200,achievements=achievements,quest_buys=p.get('quest_buys',0),quest_claimed=p.get('quest_claimed',False),cash=p['cash'],pending=p.get('pending',0),lost_count=p.get('lost_count',0),lost_compensation=p.get('lost_compensation',0),limit=p.get('limit',1000),expand_cost=expansion_cost(p),income=r[k],name=p['name'],display_name=p.get('display_name',p['name']),photo=p.get('photo',''),rank=rank.index(k)+1,agents=[dict(id=a['id'],name=a['name'],price=max(1,a['price']*85//100) if a['owner'] is None and a['id'] in featured else a['price'],offer=a['owner'] is None and a['id'] in featured,protected_until=max(a.get('protected_until',0),W['players'].get(a['owner'],{}).get('immunity_until',0)),income=a['income'],mine=a['owner']==k,owner=W['players'][a['owner']]['name']+(' · ИИ' if W['players'][a['owner']]['bot'] else '') if a['owner'] in W['players'] else 'Свободен') for a in W['agents']],ranking=[dict(race_score=W['players'][x].get('race_score',0),name=W['players'][x]['name'],display_name=W['players'][x].get('display_name',W['players'][x]['name']),photo=W['players'][x].get('photo',''),capital=W['players'][x]['cash'],count=counts.get(x,0),bot=W['players'][x]['bot'],income=r[x],mine=x==k) for x in rank])
     market_tag=hashlib.sha256(json.dumps(out['agents'],ensure_ascii=False,separators=(',',':')).encode()).hexdigest()
     out['market_tag']=market_tag
     if data.get('market_tag')==market_tag:out.pop('agents')
