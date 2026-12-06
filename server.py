@@ -17,7 +17,7 @@ W['players']={k:p for k,p in W['players'].items() if not p['bot']}
 def save():
  db.execute('INSERT OR REPLACE INTO world VALUES (1,?)',(json.dumps(W,ensure_ascii=False),));db.commit()
 def rates():
- r={k:500 for k in W['players']}
+ r={k:0 for k in W['players']}
  for a in W['agents']:
   if a['owner'] in r:r[a['owner']]+=a['income']
  return r
