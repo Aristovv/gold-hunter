@@ -224,7 +224,7 @@ class H(BaseHTTPRequestHandler):
      owner=a['owner']
      if owner is not None:counts[owner]=counts.get(owner,0)+1
     milestones=[('agents10','Приобрести 10 агентов',10,500,'count'),('agents50','Владеть 50 агентами',50,2000,'count'),('agents100','Владеть 100 агентами',100,5000,'count'),('income100','Доход 100 ₽/час',100,2500,'income'),('income500','Доход 500 ₽/час',500,10000,'income'),('income1000','Доход 1 000 ₽/час',1000,20000,'income')]
-    milestones.extend(('influence'+str(l),'Влияние: уровень '+str(l),5*(l-1)**2,250*l,'income') for l in [5,10,15,20,25,30,35,40,45,50])
+    milestones.extend(('influence'+str(l),'Влияние: уровень '+str(l),[0,5,20,45,80,125,180,245,320,405,500,605,720,845,980,1125,1280,1445,1620,1805,2000,2205,2420,2645,2880,3125,3380,3645,3920,4205,4445,5165,6360,8035,10190,12825,15940,19530,23605,28155,33185,38690,44680,51145,58090,65515,73415,81800,90660,100000][l-1],250*l,'income') for l in [5,10,15,20,25,30,35,40,45,50])
     claimed=p.setdefault('achievements',[])
     achievements=[dict(id=i,title=t,goal=g,reward=w,progress=counts.get(k,0) if m=='count' else r[k],claimed=i in claimed) for i,t,g,w,m in milestones]
     if self.path=='/api/achievement':
