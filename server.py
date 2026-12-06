@@ -29,7 +29,7 @@ def buy(k,i):
  a=W['agents'][i];p=W['players'][k]
  if a['owner']==k or p['cash']<a['price']:return False
  p['cash']-=a['price']
- if a['owner'] in W['players']:W['players'][a['owner']]['cash']+=a['price']*.9
+ if a['owner'] in W['players']:W['players'][a['owner']]['cash']+=a['price']*.7
  a['owner']=k;a['price']=(a['price']*12+9)//10
  return True
 class H(BaseHTTPRequestHandler):
@@ -50,7 +50,7 @@ class H(BaseHTTPRequestHandler):
      if type(i)!=int or not 0<=i<len(W['agents']):return self.send_error(400)
      ok=buy(k,i)
     r=rates();p=W['players'][k];rank=sorted(W['players'],key=lambda x:r[x],reverse=True)
-    out=dict(token=k,ok=ok,cash=p['cash'],income=r[k],name=p['name'],rank=rank.index(k)+1,agents=[dict(id=a['id'],name=a['name'],price=a['price'],income=a['income'],mine=a['owner']==k,owner=W['players'][a['owner']]['name']+(' · ИИ' if W['players'][a['owner']]['bot'] else '') if a['owner'] in W['players'] else 'Свободен') for a in W['agents']],ranking=[dict(name=W['players'][x]['name'],bot=W['players'][x]['bot'],income=r[x],mine=x==k) for x in rank[:100]])
+    out=dict(token=k,ok=ok,cash=p['cash'],income=r[k],name=p['name'],rank=rank.index(k)+1,agents=[dict(id=a['id'],name=a['name'],price=a['price'],income=a['income'],mine=a['owner']==k,owner=W['players'][a['owner']]['name']+(' · ИИ' if W['players'][a['owner']]['bot'] else '') if a['owner'] in W['players'] else 'Свободен') for a in W['agents']],ranking=[dict(name=W['players'][x]['name'],capital=W['players'][x]['cash'],count=sum(a['owner']==x for a in W['agents']),bot=W['players'][x]['bot'],income=r[x],mine=x==k) for x in rank[:100]])
     save()
    body=json.dumps(out,ensure_ascii=False).encode();self.send_response(200);self.send_header('Content-Type','application/json; charset=utf-8');self.send_header('Cache-Control','no-store');self.send_header('Content-Length',str(len(body)));self.end_headers();self.wfile.write(body)
   except (ValueError,TypeError,KeyError):self.send_error(400)
