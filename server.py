@@ -67,6 +67,19 @@ if W.get('economy_version',0)<4:
   a['price']=max(1,int(quote(income,i)*premium))
  W['economy_version']=4
  save()
+# Add affordable inventory for new players without repricing existing holdings.
+if W.get('economy_version',0)<5:
+ tick()
+ for i in range(len(W['agents']),5000):
+  income=1+int(499*((i-2000)/2999)**4)
+  anchors=[(1,247),(2,553),(5,1987),(10,5039),(25,19973),(50,74983),(100,249817),(200,1001387),(300,3990987),(400,15003819),(500,49987317)]
+  for (lo,p),(hi,q) in zip(anchors,anchors[1:]):
+   if income<=hi:
+    price=int(p*(q/p)**((income-lo)/(hi-lo))*(0.94+((i*7919)%1201)/10000))
+    break
+  W['agents'].append(dict(id=i,name='Агент '+str(i+1),price=price,income=income,owner=None))
+ W['economy_version']=5
+ save()
 def buy(k,i):
  a=W['agents'][i];p=W['players'][k]
  if a['owner']==k or p['cash']<a['price']:return False
