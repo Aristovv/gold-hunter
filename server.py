@@ -234,13 +234,14 @@ class H(BaseHTTPRequestHandler):
       target=next((x for x in W['players'].values() if x.get('vk_id')==uid and isinstance(uid,str)),None)
       if target is None or type(amount)!=int:return self.send_error(400)
       if kind=='cash' and 1<=amount<=10000000:target['cash']+=amount
+      elif kind=='limit' and 1000<=amount<=49000 and amount%1000==0 and target.get('limit',1000)+amount<=50000:target['limit']=target.get('limit',1000)+amount
       elif kind in ('boost','immunity') and 1<=amount<=168:
        field=kind+'_until';target[field]=max(time.time(),target.get(field,0))+amount*3600
       else:return self.send_error(400)
       W.setdefault('admin_log',[]).append(dict(admin=p['vk_id'],target=uid,kind=kind,amount=amount,time=int(time.time())))
      elif action not in ('list','search'):return self.send_error(400)
      query=str(data.get('query',''))[:100].casefold()
-     admin_result=dict(log=W.get('admin_log',[])[-30:],promos=W.get('promos',{}),players=[dict(vk_id=x.get('vk_id'),name=x.get('display_name',x['name']),cash=x['cash']) for x in W['players'].values() if x.get('vk_id') and query and (query in x.get('display_name',x['name']).casefold() or query==x['vk_id'])][:50])
+     admin_result=dict(log=W.get('admin_log',[])[-30:],promos=W.get('promos',{}),players=[dict(vk_id=x.get('vk_id'),name=x.get('display_name',x['name']),cash=x['cash'],limit=x.get('limit',1000)) for x in W['players'].values() if x.get('vk_id') and query and (query in x.get('display_name',x['name']).casefold() or query==x['vk_id'])][:50])
     promo_message=''
     if self.path=='/api/promo':
      code=data.get('promo','')
