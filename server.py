@@ -46,6 +46,27 @@ if W.get('economy_version',0)<3:
   W['agents'].append(dict(id=i,name='Агент '+str(i+1),price=price,income=income,owner=None))
  W['economy_version']=3
  save()
+# Economy v4: irregular prices on a progressive income curve.
+if W.get('economy_version',0)<4:
+ tick()
+ anchors=[(1,247),(2,553),(5,1987),(10,5039),(25,19973),(50,74983),(100,249817),(200,1001387),(300,3990987),(400,15003819),(500,49987317)]
+ def quote(income,i):
+  for (lo,p),(hi,q) in zip(anchors,anchors[1:]):
+   if income<=hi:
+    t=(income-lo)/(hi-lo)
+    raw=p*(q/p)**t
+    break
+  else:raw=anchors[-1][1]
+  return max(1,int(raw*(0.94+((i*7919)%1201)/10000)))
+ for a in W['agents']:
+  i=a['id']
+  income=1+int(499*(i/1999)**2.4)
+  oldbase=(1000+i*i//8) if i<500 else (65+int(435*((i-500)/1499)**1.5))*(500+int(220*((i-500)/1499)))
+  premium=max(1,a['price']/oldbase)
+  a['income']=income
+  a['price']=max(1,int(quote(income,i)*premium))
+ W['economy_version']=4
+ save()
 def buy(k,i):
  a=W['agents'][i];p=W['players'][k]
  if a['owner']==k or p['cash']<a['price']:return False
