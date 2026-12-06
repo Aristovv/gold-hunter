@@ -109,13 +109,17 @@ def buy(k,i):
  a=W['agents'][i];p=W['players'][k]
  if sum(a['owner']==k for a in W['agents'])>=p.get('limit',1000) or a['owner']==k or p['cash']<a['price']:return False
  p['cash']-=a['price']
- if a['owner'] in W['players']:W['players'][a['owner']]['cash']+=a['price']*.7
+ if a['owner'] in W['players']:
+  prev=W['players'][a['owner']]
+  prev['cash']+=a['price']*.7
+  prev['lost_count']=prev.get('lost_count',0)+1
+  prev['lost_compensation']=prev.get('lost_compensation',0)+a['price']*.7
  a['owner']=k;a['price']=(a['price']*12+9)//10
  replenish()
  return True
 class H(BaseHTTPRequestHandler):
  def do_POST(self):
-  if self.path not in ('/api/state','/api/buy','/api/collect','/api/expand'):return self.send_error(404)
+  if self.path not in ('/api/state','/api/buy','/api/collect','/api/expand','/api/ack'):return self.send_error(404)
   try:
    n=int(self.headers.get('Content-Length',0))
    if n>4096:return self.send_error(413)
@@ -131,6 +135,8 @@ class H(BaseHTTPRequestHandler):
      if type(i)!=int or not 0<=i<len(W['agents']):return self.send_error(400)
      ok=buy(k,i)
     p=W['players'][k]
+    if self.path=='/api/ack':
+     p['lost_count']=0;p['lost_compensation']=0
     if self.path=='/api/collect':
      p['cash']+=p.get('pending',0);p['pending']=0
     if self.path=='/api/expand':
@@ -138,7 +144,7 @@ class H(BaseHTTPRequestHandler):
      ok=p['cash']>=cost and p.get('limit',1000)<50000
      if ok:p['cash']-=cost;p['limit']=min(50000,p.get('limit',1000)+1000)
     r=rates();p=W['players'][k];rank=sorted(W['players'],key=lambda x:r[x],reverse=True)
-    out=dict(token=k,ok=ok,cash=p['cash'],pending=p.get('pending',0),limit=p.get('limit',1000),expand_cost=expansion_cost(p),income=r[k],name=p['name'],rank=rank.index(k)+1,agents=[dict(id=a['id'],name=a['name'],price=a['price'],income=a['income'],mine=a['owner']==k,owner=W['players'][a['owner']]['name']+(' · ИИ' if W['players'][a['owner']]['bot'] else '') if a['owner'] in W['players'] else 'Свободен') for a in W['agents']],ranking=[dict(name=W['players'][x]['name'],capital=W['players'][x]['cash'],count=sum(a['owner']==x for a in W['agents']),bot=W['players'][x]['bot'],income=r[x],mine=x==k) for x in rank])
+    out=dict(token=k,ok=ok,cash=p['cash'],pending=p.get('pending',0),lost_count=p.get('lost_count',0),lost_compensation=p.get('lost_compensation',0),limit=p.get('limit',1000),expand_cost=expansion_cost(p),income=r[k],name=p['name'],rank=rank.index(k)+1,agents=[dict(id=a['id'],name=a['name'],price=a['price'],income=a['income'],mine=a['owner']==k,owner=W['players'][a['owner']]['name']+(' · ИИ' if W['players'][a['owner']]['bot'] else '') if a['owner'] in W['players'] else 'Свободен') for a in W['agents']],ranking=[dict(name=W['players'][x]['name'],capital=W['players'][x]['cash'],count=sum(a['owner']==x for a in W['agents']),bot=W['players'][x]['bot'],income=r[x],mine=x==k) for x in rank])
     save()
    body=json.dumps(out,ensure_ascii=False).encode();self.send_response(200);self.send_header('Content-Type','application/json; charset=utf-8');self.send_header('Cache-Control','no-store');self.send_header('Content-Length',str(len(body)));self.end_headers();self.wfile.write(body)
   except (ValueError,TypeError,KeyError):self.send_error(400)
