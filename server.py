@@ -7,7 +7,7 @@ db=sqlite3.connect(DB,check_same_thread=False)
 db.execute('CREATE TABLE IF NOT EXISTS world (id INTEGER PRIMARY KEY, data TEXT)')
 row=db.execute('SELECT data FROM world WHERE id=1').fetchone()
 names=['Алекс','Макс','Виктор','Роман','Даниил','Артур','Марк','Лев','Игорь','Олег']
-W=json.loads(row[0]) if row else dict(last=time.time(),players={str(i):dict(name=names[i%10]+' '+str(i+1),cash=10000,bot=True) for i in range(500)},agents=[dict(id=i,name='Агент '+str(i+1),price=1000+i*i//8,income=50+i*i//160,owner=None) for i in range(500)])
+W=json.loads(row[0]) if row else dict(last=time.time(),players={str(i):dict(name=names[i%10]+' '+str(i+1),cash=10000,bot=True) for i in range(500)},agents=[dict(id=i,name='Агент '+str(i+1),price=1000+i*i//8,income=max(1,(1000+i*i//8)//(250+i//2)),owner=None) for i in range(500)])
 # Migrate legacy AI competitors into passive market inventory.
 for a in W['agents']:
  if a['owner'] in W['players'] and W['players'][a['owner']]['bot']:
@@ -25,6 +25,17 @@ def tick():
  now=time.time();dt=max(0,now-W['last'])/3600
  for k,r in rates().items():W['players'][k]['cash']+=r*dt
  W['last']=now
+# Economy v2: base payback 250–500 hours, fixed income after resale.
+def base_price(i):
+ return 1000+i*i//8
+def agent_income(i):
+ return max(1,base_price(i)//(250+i//2))
+if W.get('economy_version',0)<2:
+ tick()
+ for a in W['agents']:
+  a['income']=agent_income(a['id'])
+ W['economy_version']=2
+ save()
 def buy(k,i):
  a=W['agents'][i];p=W['players'][k]
  if a['owner']==k or p['cash']<a['price']:return False
