@@ -351,11 +351,163 @@ def payment_callback(db,fields,now):
         save_player(db,uid,p)
     return payment_ok(order,cursor.lastrowid)
 
+# V14: one server-side ledger for promotions, broadcast gifts and announcements.
+# Campaign creation and every claim run in the existing BEGIN IMMEDIATE transaction.
+CAMPAIGN_COMMANDS=("admin_campaign_create","admin_campaign_stop")
+CAMPAIGN_LIMIT=10
+PROMO_ATTEMPTS=8
+PROMO_WINDOW=600
+
+def campaign_code(value):
+    if not isinstance(value,str):return None
+    code=value.strip().upper()
+    return code if re.fullmatch(r"[A-Z0-9][A-Z0-9_-]{3,23}",code,re.ASCII) else None
+
+def campaign_text(value,minimum,maximum):
+    if not isinstance(value,str):raise GameError("Неверный текст.")
+    value=value.strip()
+    if not minimum<=len(value)<=maximum or any(unicodedata.category(c) in ("Cc","Cf","Cs") and c not in "\n\t" for c in value):
+        raise GameError(f"Длина текста: от {minimum} до {maximum} символов.")
+    return value
+
+def campaign_int(value,minimum,maximum,label):
+    if type(value) is not int or not minimum<=value<=maximum:
+        raise GameError(f"{label}: от {minimum} до {maximum}.")
+    return value
+
+def active_campaign(row,now):
+    return bool(row["active"] and row["expires"]>now and (not row["max_claims"] or row["claims"]<row["max_claims"]))
+
+def scaled_campaign_cash(row,subs):
+    # Same subscriber-dependent supplement as the daily quest. No subscribers,
+    # likes or views are issued by promotions.
+    return row["cash"]+(min(150_000,max(0,subs)//25) if row["cash"] and row["scaled"] else 0)
+
+def eligible_gift(row,p):
+    return row["audience"]=="all" or p.get("joined",float("inf"))<=row["created"]
+
+def admin_campaign_action(db,uid,data,now):
+    cmd=data["action"]
+    rid=data.get("request_id","")
+    if not isinstance(rid,str) or not re.fullmatch(r"[a-f0-9-]{36}",rid):raise GameError("Неверный номер операции.")
+    if cmd=="admin_campaign_create":
+        kind=data.get("kind")
+        if kind not in ("promo","gift","news"):raise GameError("Выбери тип акции.")
+        code=campaign_code(data.get("code")) if kind=="promo" else None
+        if kind=="promo" and not code:raise GameError("Промокод: 4–24 латинские буквы, цифры, дефис или подчёркивание.")
+        title=campaign_text(data.get("title"),2,60)
+        body=campaign_text(data.get("body",""),1 if kind=="news" else 0,500)
+        hours=campaign_int(data.get("hours"),1,720,"Срок действия (часы)")
+        cash=campaign_int(data.get("cash",0),0,1_000_000,"Игровые рубли") if kind!="news" else 0
+        energy=campaign_int(data.get("energy",0),0,100,"Энергия") if kind!="news" else 0
+        scaled=data.get("scaled",True) if kind!="news" else False
+        if type(scaled) is not bool:raise GameError("Неверный тип награды.")
+        max_claims=campaign_int(data.get("max_claims",0),0,1_000_000,"Лимит активаций") if kind!="news" else 0
+        audience=data.get("audience","existing") if kind=="gift" else "all"
+        if audience not in ("all","existing"):raise GameError("Неверная аудитория.")
+        if kind!="news" and not (cash or energy):raise GameError("Добавь хотя бы одну награду.")
+        details=[cmd,kind,code,title,body,hours,cash,energy,scaled,max_claims,audience]
+    else:
+        cid=campaign_int(data.get("campaign_id"),1,2**53-1,"Номер акции")
+        details=[cmd,cid]
+    fingerprint=json.dumps(details,ensure_ascii=False,separators=(",",":"))
+    previous=db.execute("SELECT fingerprint FROM admin_log WHERE operator=? AND request_id=?",(uid,rid)).fetchone()
+    if previous:
+        if previous["fingerprint"]!=fingerprint:raise GameError("Номер операции уже использован.")
+        return
+    if cmd=="admin_campaign_create":
+        if code and db.execute("SELECT 1 FROM campaigns WHERE code=?",(code,)).fetchone():
+            raise GameError("Этот промокод уже использовался. Придумай новый.")
+        count=db.execute("SELECT COUNT(*) FROM campaigns WHERE kind=? AND active=1 AND expires>? AND (max_claims=0 OR claims<max_claims)",(kind,now)).fetchone()[0]
+        if count>=CAMPAIGN_LIMIT:raise GameError("Не больше 10 действующих акций каждого типа. Заверши старые.")
+        row=db.execute("""INSERT INTO campaigns(kind,code,title,body,cash,energy,scaled,max_claims,audience,created,expires,active,claims)
+                          VALUES(?,?,?,?,?,?,?,?,?,?,?,1,0)""",
+                       (kind,code,title,body,cash,energy,int(scaled),max_claims,audience,now,now+hours*3600))
+        cid=row.lastrowid
+        label={"promo":"Промокод","gift":"Подарок","news":"Объявление"}[kind]
+        reason=title+(f" · {code}" if code else "")
+        detail=label+": создано"
+    else:
+        row=db.execute("SELECT * FROM campaigns WHERE id=?",(cid,)).fetchone()
+        if not row:raise GameError("Акция не найдена.")
+        if not row["active"]:raise GameError("Акция уже остановлена.")
+        db.execute("UPDATE campaigns SET active=0 WHERE id=?",(cid,))
+        reason=row["title"];detail="Акция остановлена"
+    db.execute("INSERT INTO admin_log(operator,target,action,reason,created,request_id,fingerprint) VALUES(?,?,?,?,?,?,?)",
+               (uid,"campaign:"+str(cid),detail,reason,int(now),rid,fingerprint))
+
+def admin_campaigns(db,now):
+    rows=db.execute("""SELECT * FROM campaigns ORDER BY
+        CASE WHEN active=1 AND expires>? AND (max_claims=0 OR claims<max_claims) THEN 0 ELSE 1 END,id DESC LIMIT 60""",(now,))
+    return [dict(r,available=active_campaign(r,now)) for r in rows]
+
+def public_campaigns(db,uid,p,now):
+    if not uid.startswith("vk:"):return dict(enabled=False,news=[],gifts=[],history=[])
+    news=[dict(id=r["id"],title=r["title"],body=r["body"],expires=r["expires"])
+          for r in db.execute("SELECT * FROM campaigns WHERE kind='news' AND active=1 AND expires>? ORDER BY id DESC LIMIT 10",(now,))]
+    gifts=[]
+    for r in db.execute("""SELECT c.* FROM campaigns c WHERE c.kind='gift' AND c.active=1 AND c.expires>?
+            AND (c.max_claims=0 OR c.claims<c.max_claims)
+            AND NOT EXISTS(SELECT 1 FROM campaign_claims q WHERE q.campaign_id=c.id AND q.uid=?)
+            ORDER BY c.id DESC LIMIT 10""",(now,uid)):
+        if eligible_gift(r,p):
+            gifts.append(dict(id=r["id"],title=r["title"],body=r["body"],cash=scaled_campaign_cash(r,p["subs"]),energy=r["energy"],expires=r["expires"]))
+    history=[dict(r) for r in db.execute("""SELECT c.kind,c.title,q.cash,q.energy,q.debt_paid,q.created
+        FROM campaign_claims q JOIN campaigns c ON c.id=q.campaign_id WHERE q.uid=? ORDER BY q.created DESC,q.campaign_id DESC LIMIT 15""",(uid,))]
+    return dict(enabled=True,news=news,gifts=gifts,history=history)
+
+def grant_campaign(db,uid,p,row,now):
+    if not active_campaign(row,now):raise GameError("Акция завершена или лимит исчерпан.")
+    if db.execute("SELECT 1 FROM campaign_claims WHERE campaign_id=? AND uid=?",(row["id"],uid)).fetchone():
+        raise GameError("Награда уже получена.")
+    if row["kind"]=="gift" and not eligible_gift(row,p):raise GameError("Подарок недоступен для этого аккаунта.")
+    cash=scaled_campaign_cash(row,p["subs"])
+    energy=min(row["energy"],100-p["energy"])
+    if not (cash or energy):raise GameError("Энергия уже полная. Получи награду позже.")
+    debt=p.get("donation_debt",0)
+    p["cash"]+=cash;collect_debt(p)
+    debt_paid=debt-p.get("donation_debt",0)
+    p["energy"]+=energy
+    if p["energy"]==100:p["energy_at"]=now
+    db.execute("INSERT INTO campaign_claims(campaign_id,uid,cash,energy,debt_paid,created) VALUES(?,?,?,?,?,?)",(row["id"],uid,cash,energy,debt_paid,int(now)))
+    db.execute("UPDATE campaigns SET claims=claims+1 WHERE id=?",(row["id"],))
+    parts=[]
+    if cash:parts.append(f"+{cash:,} ₽".replace(","," "))
+    if energy:parts.append(f"+{energy} энергии")
+    reward=" · ".join(parts)
+    if debt_paid:reward+=f" (на погашение возврата: {debt_paid:,} ₽)".replace(","," ")
+    add_notice(p,"award",row["title"],reward,now)
+    return "Награда получена: "+reward
+
+def campaign_action(db,uid,p,data,now):
+    if not uid.startswith("vk:"):raise GameError("Акции доступны только игрокам ВКонтакте.")
+    if data["action"]=="gift_claim":
+        cid=campaign_int(data.get("campaign_id"),1,2**53-1,"Номер подарка")
+        row=db.execute("SELECT * FROM campaigns WHERE id=? AND kind='gift'",(cid,)).fetchone()
+        if not row:raise GameError("Подарок не найден.")
+        return grant_campaign(db,uid,p,row,now)
+    # Durable rate limit even on invalid codes: return a message, so the existing
+    # transaction commits the attempt counter. No player grant on invalid codes.
+    attempt=db.execute("SELECT started,attempts FROM promo_attempts WHERE uid=?",(uid,)).fetchone()
+    start=attempt["started"] if attempt and now-attempt["started"]<PROMO_WINDOW else now
+    count=attempt["attempts"] if attempt and start==attempt["started"] else 0
+    if count>=PROMO_ATTEMPTS:return "Слишком много попыток. Попробуй через несколько минут."
+    db.execute("""INSERT INTO promo_attempts(uid,started,attempts) VALUES(?,?,?)
+                ON CONFLICT(uid) DO UPDATE SET started=excluded.started,attempts=excluded.attempts""",(uid,start,count+1))
+    code=campaign_code(data.get("code"))
+    row=db.execute("SELECT * FROM campaigns WHERE kind='promo' AND code=?",(code,)).fetchone() if code else None
+    if not row or not active_campaign(row,now):return "Промокод недействителен или акция завершена."
+    try:return grant_campaign(db,uid,p,row,now)
+    except GameError as err:return str(err)
+
+
 def admin_action(db,uid,data,now):
     cmd=data.get("action")
-    if cmd not in ("admin_dashboard","admin_adjust","admin_ban","admin_unban"):
+    if cmd not in ("admin_dashboard","admin_adjust","admin_ban","admin_unban")+CAMPAIGN_COMMANDS:
         raise GameError("Неизвестная команда.")
-    if cmd!="admin_dashboard":
+    if cmd in CAMPAIGN_COMMANDS:
+        admin_campaign_action(db,uid,data,now)
+    elif cmd!="admin_dashboard":
         target=data.get("target","");reason=data.get("reason","");rid=data.get("request_id","")
         if not isinstance(target,str) or not re.fullmatch(r"vk:[1-9][0-9]{0,18}",target):raise GameError("Неверный VK ID.")
         if not isinstance(reason,str) or not 3<=len(reason.strip())<=200:raise GameError("Укажи причину (3–200 символов).")
@@ -397,7 +549,7 @@ def admin_action(db,uid,data,now):
             users.append(dict(id=r["uid"],name=q["name"],profile=info,cash=q["cash"],subs=q["subs"],energy=q["energy"],videos=q["count"],vip=bool(q.get("vip")),banned=bool(r["banned"])))
         total+=1
     counts=db.execute("SELECT COUNT(*),COALESCE(SUM(price),0) FROM donation_orders WHERE mode='live' AND state='paid'").fetchone()
-    return dict(users=users,total=total,page=page,query=query,players=db.execute("SELECT COUNT(*) FROM creators WHERE uid LIKE 'vk:%'").fetchone()[0],
+    return dict(users=users,total=total,page=page,query=query,campaigns=admin_campaigns(db,now),players=db.execute("SELECT COUNT(*) FROM creators WHERE uid LIKE 'vk:%'").fetchone()[0],
                 blocked=db.execute("SELECT COUNT(*) FROM admin_bans").fetchone()[0],orders=counts[0],votes=counts[1],mode=PAYMENT_MODE,
                 audit=[dict(r) for r in db.execute("SELECT operator,target,action,reason,created FROM admin_log ORDER BY id DESC LIMIT 20")],
                 purchases=[dict(r) for r in db.execute("SELECT receiver,sku,price,state,mode,updated FROM donation_orders ORDER BY id DESC LIMIT 20")],
@@ -654,6 +806,11 @@ def init_db():
         db.execute("CREATE INDEX IF NOT EXISTS creators_rank ON creators(subscribers DESC)")
         db.execute("""CREATE TABLE IF NOT EXISTS donation_orders(id INTEGER PRIMARY KEY AUTOINCREMENT,mode TEXT NOT NULL,order_id TEXT NOT NULL,receiver TEXT NOT NULL,sku TEXT NOT NULL,price INTEGER NOT NULL,state TEXT NOT NULL,created INTEGER NOT NULL,updated INTEGER NOT NULL,reward TEXT NOT NULL,UNIQUE(mode,order_id))""")
         db.execute("CREATE INDEX IF NOT EXISTS donation_receiver ON donation_orders(receiver,id DESC)")
+        db.execute("""CREATE TABLE IF NOT EXISTS campaigns(id INTEGER PRIMARY KEY AUTOINCREMENT,kind TEXT NOT NULL,code TEXT UNIQUE,title TEXT NOT NULL,body TEXT NOT NULL,cash INTEGER NOT NULL,energy INTEGER NOT NULL,scaled INTEGER NOT NULL,max_claims INTEGER NOT NULL,audience TEXT NOT NULL,created REAL NOT NULL,expires REAL NOT NULL,active INTEGER NOT NULL,claims INTEGER NOT NULL)""")
+        db.execute("CREATE INDEX IF NOT EXISTS campaigns_active ON campaigns(kind,active,expires,id)")
+        db.execute("""CREATE TABLE IF NOT EXISTS campaign_claims(campaign_id INTEGER NOT NULL,uid TEXT NOT NULL,cash INTEGER NOT NULL,energy INTEGER NOT NULL,debt_paid INTEGER NOT NULL,created INTEGER NOT NULL,PRIMARY KEY(campaign_id,uid))""")
+        db.execute("CREATE INDEX IF NOT EXISTS campaign_claims_uid ON campaign_claims(uid,created DESC)")
+        db.execute("""CREATE TABLE IF NOT EXISTS promo_attempts(uid TEXT PRIMARY KEY,started REAL NOT NULL,attempts INTEGER NOT NULL)""")
         db.execute("CREATE TABLE IF NOT EXISTS admin_bans(uid TEXT PRIMARY KEY,reason TEXT NOT NULL,created INTEGER NOT NULL)")
         db.execute("""CREATE TABLE IF NOT EXISTS admin_log(id INTEGER PRIMARY KEY AUTOINCREMENT,operator TEXT NOT NULL,target TEXT NOT NULL,action TEXT NOT NULL,reason TEXT NOT NULL,created INTEGER NOT NULL,request_id TEXT NOT NULL,fingerprint TEXT NOT NULL,UNIQUE(operator,request_id))""")
         db.execute("""CREATE TABLE IF NOT EXISTS season_scores(
@@ -1107,6 +1264,7 @@ def action(db,uid,p,data,now):
     cmd=data.get("action","state")
     day=int(now//86400)
     if cmd=="state": return ""
+    if cmd in ("promo_redeem","gift_claim"):return campaign_action(db,uid,p,data,now)
     if cmd=="season_claim":return season_claim(db,uid,p,data,now)
     if cmd=="series_create":
         item=lookup(SERIES,data.get("item"))
@@ -1406,9 +1564,9 @@ def public_state(db,uid,p,now,message=""):
         q=json.loads(r["data"])
         weekly.append(dict(id=r["uid"],name=q["name"],views=r["week_views"],mine=r["uid"]==uid,place=i,vip=bool(q.get("vip")),vk_profile=vk_profile(r["uid"],q.get("vk_profile"))))
     week_place=db.execute("SELECT COUNT(*) FROM creators WHERE uid LIKE ? AND week_start=? AND week_league=? AND (week_views>? OR (week_views=? AND uid<?))",(scope,wk,league["id"],p["week_views"],p["week_views"],uid)).fetchone()[0]+1 if p["week_views"] else None
-    return dict(player=safe,admin=admin_available(uid),donation=public_donation(db,uid,p),genres=GENRES,formats=[dict(f,energy=energy_cost(p,f),base_energy=f["energy"]) for f in FORMATS],gear=GEAR,stages=STAGES,ads=ADS,
+    return dict(player=safe,admin=admin_available(uid),donation=public_donation(db,uid,p),campaigns=public_campaigns(db,uid,p,now),genres=GENRES,formats=[dict(f,energy=energy_cost(p,f),base_energy=f["energy"]) for f in FORMATS],gear=GEAR,stages=STAGES,ads=ADS,
                 trends=trend(now),ranking=rank,place=position,incoming=incoming,now=now,energy_period=ENERGY_PERIOD,
-                day_end=(int(now//86400)+1)*86400,milestones=MILESTONES,promotion=PROMOTION,version=13,cover_count=COVER_COUNT,notices=p.get("notices",[]),plaques=[dict(a,earned=a["id"] in p.get("plaques_seen",[]) or p["subs"]>=a["minimum"]) for a in PLAQUES],event=public_event(p),message=message,demo=uid.startswith("demo:"),comments=COMMENTS,
+                day_end=(int(now//86400)+1)*86400,milestones=MILESTONES,promotion=PROMOTION,version=14,cover_count=COVER_COUNT,notices=p.get("notices",[]),plaques=[dict(a,earned=a["id"] in p.get("plaques_seen",[]) or p["subs"]>=a["minimum"]) for a in PLAQUES],event=public_event(p),message=message,demo=uid.startswith("demo:"),comments=COMMENTS,
                 publish_wait=max(0,math.ceil(p["last_publish"]+PUBLISH_COOLDOWN-now)),trend_factor=TREND_FACTOR,boost_factor=BOOST_FACTOR,
                 promotion_factor=PROMOTE_FACTOR,battles=public_battles(db,uid,now),weekly=weekly,week_end=wk+604800,week_place=week_place,
                 specialties=[specialty(p,g["id"]) for g in GENRES],team=TEAM,studio_themes=STUDIO_THEMES,studio_rooms=STUDIO_ROOMS,
@@ -1433,7 +1591,7 @@ class Handler(BaseHTTPRequestHandler):
         if path in ("/","/index.html"):
             self.reply(200,(ROOT/"index.html").read_bytes(),"text/html; charset=utf-8")
         elif path=="/health":
-            self.reply(200,{"ok":True,"game":"blogger","version":13})
+            self.reply(200,{"ok":True,"game":"blogger","version":14})
         else:self.reply(404,{"error":"Не найдено"})
     def do_payment(self):
         try:

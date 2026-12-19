@@ -1,3 +1,4 @@
+import json
 import base64
 import hashlib
 import hmac
@@ -288,7 +289,7 @@ class GameTest(unittest.TestCase):
         s.refresh(self.p,self.now+2)
         self.assertTrue(self.p["notices"][0]["read"])
         state=s.public_state(self.db,self.uid,self.p,self.now)
-        self.assertEqual(state["version"],13)
+        self.assertEqual(state["version"],14)
         self.assertEqual(sum(a["earned"] for a in state["plaques"]),2)
 
     def test_v9_view_alerts_and_stable_comments(self):
@@ -973,5 +974,109 @@ class PaymentAdminTest(unittest.TestCase):
         self.assertEqual(self.db.execute("SELECT COUNT(*) FROM admin_log").fetchone()[0],2)
         s.admin_action(self.db,self.uid,dict(action="admin_unban",target=uid,reason="Проверено",request_id="44444444-4444-4444-4444-444444444444"),self.now)
         self.assertFalse(s.banned(self.db,uid))
+
+class CampaignTest(unittest.TestCase):
+    def setUp(self):
+        GameTest.setUp(self)
+        self.serial=0
+
+    def tearDown(self):
+        GameTest.tearDown(self)
+
+    def request_id(self):
+        self.serial+=1
+        return f"00000000-0000-0000-0000-{self.serial:012d}"
+
+    def create(self,kind="promo",**extra):
+        data=dict(action="admin_campaign_create",kind=kind,code="START2026",title="Старт",body="Подарок игрокам",hours=24,cash=400,energy=0,scaled=True,max_claims=2,audience="existing",request_id=self.request_id())
+        data.update(extra)
+        s.admin_action(self.db,self.uid,data,self.now)
+        return self.db.execute("SELECT * FROM campaigns ORDER BY id DESC LIMIT 1").fetchone(),data
+
+    def redeem(self,uid=None,p=None,code="START2026",now=None):
+        return s.action(self.db,uid or self.uid,p if p is not None else self.p,dict(action="promo_redeem",code=code),self.now if now is None else now)
+
+    def player(self,uid,subs=0,joined=None):
+        p=s.new_player(uid,self.now if joined is None else joined);p["subs"]=subs;s.refresh(p,self.now);s.save_player(self.db,uid,p);return p
+
+    def test_promo_scaled_cash_limit_and_single_claim(self):
+        row,_=self.create()
+        self.p["subs"]=2500
+        self.assertIn("Награда получена",self.redeem(code=" start2026 "))
+        self.assertEqual(self.p["cash"],1000)
+        self.assertIn("уже получена",self.redeem())
+        self.assertEqual(self.p["cash"],1000)
+        u="vk:200";p=self.player(u,50)
+        self.assertIn("Награда получена",self.redeem(u,p))
+        self.assertEqual(p["cash"],902)
+        u2="vk:201";p2=self.player(u2)
+        self.assertIn("акция завершена",self.redeem(u2,p2))
+        self.assertEqual(p2["cash"],500)
+        self.assertEqual(self.db.execute("SELECT claims FROM campaigns WHERE id=?",(row["id"],)).fetchone()[0],2)
+
+    def test_gift_audience_energy_and_debt(self):
+        row,_=self.create(kind="gift",cash=100,energy=25,max_claims=0)
+        self.p["energy"]=90;self.p["donation_debt"]=70
+        self.p["cash"]=0
+        self.assertEqual(s.public_campaigns(self.db,self.uid,self.p,self.now)["gifts"][0]["cash"],100)
+        future=self.player("vk:300",joined=self.now+1)
+        self.assertEqual(s.public_campaigns(self.db,"vk:300",future,self.now+1)["gifts"],[])
+        with self.assertRaises(s.GameError):s.action(self.db,"vk:300",future,dict(action="gift_claim",campaign_id=row["id"]),self.now+1)
+        self.assertIn("Награда получена",s.action(self.db,self.uid,self.p,dict(action="gift_claim",campaign_id=row["id"]),self.now))
+        self.assertEqual((self.p["cash"],self.p["energy"],self.p["donation_debt"]),(30,100,0))
+        c=s.public_campaigns(self.db,self.uid,self.p,self.now)
+        self.assertEqual(c["gifts"],[])
+        self.assertEqual((c["history"][0]["cash"],c["history"][0]["energy"],c["history"][0]["debt_paid"]),(100,10,70))
+        with self.assertRaises(s.GameError):s.action(self.db,self.uid,self.p,dict(action="gift_claim",campaign_id=row["id"]),self.now)
+        row,_=self.create(kind="gift",cash=0,energy=10,audience="all")
+        with self.assertRaises(s.GameError):s.action(self.db,self.uid,self.p,dict(action="gift_claim",campaign_id=row["id"]),self.now)
+        self.p["energy"]=70
+        s.action(self.db,self.uid,self.p,dict(action="gift_claim",campaign_id=row["id"]),self.now)
+        self.assertEqual(self.p["energy"],80)
+
+    def test_admin_idempotency_stop_and_expiry(self):
+        row,data=self.create()
+        s.admin_action(self.db,self.uid,data,self.now)
+        self.assertEqual(self.db.execute("SELECT COUNT(*) FROM campaigns").fetchone()[0],1)
+        with self.assertRaises(s.GameError):s.admin_action(self.db,self.uid,dict(data,cash=500),self.now)
+        stop=dict(action="admin_campaign_stop",request_id=self.request_id(),campaign_id=row["id"])
+        s.admin_action(self.db,self.uid,stop,self.now);s.admin_action(self.db,self.uid,stop,self.now)
+        self.assertEqual(self.db.execute("SELECT COUNT(*) FROM admin_log").fetchone()[0],2)
+        self.assertIn("недействителен",self.redeem())
+        with self.assertRaises(s.GameError):self.create(code="START2026")
+        row,_=self.create(code="EXPIRY",hours=1)
+        self.assertIn("недействителен",self.redeem(code="EXPIRY",now=self.now+3600))
+        self.assertEqual(self.p["cash"],500)
+
+    def test_news_and_promo_private_and_demo_isolation(self):
+        self.create()
+        self.create(kind="news",title="Обновление",body="Новая версия")
+        c=s.public_campaigns(self.db,self.uid,self.p,self.now)
+        self.assertEqual(c["news"][0]["title"],"Обновление")
+        self.assertNotIn("START2026",json.dumps(c,ensure_ascii=False))
+        self.assertEqual(s.public_campaigns(self.db,self.uid,self.p,self.now+86400)["news"],[])
+        self.assertFalse(s.public_campaigns(self.db,"demo:test",self.p,self.now)["enabled"])
+        with self.assertRaises(s.GameError):self.redeem(uid="demo:test")
+        self.assertIn("START2026",json.dumps(s.admin_campaigns(self.db,self.now),ensure_ascii=False))
+
+    def test_promo_rate_limit_and_validation(self):
+        self.create()
+        for i in range(s.PROMO_ATTEMPTS):self.assertIn("недействителен",self.redeem(code="FAKE"))
+        self.assertIn("много попыток",self.redeem())
+        self.assertEqual(self.p["cash"],500)
+        self.assertIn("Награда получена",self.redeem(now=self.now+s.PROMO_WINDOW))
+        for bad in [dict(code="x"),dict(cash=-1),dict(energy=101),dict(cash=True),dict(hours=0),dict(max_claims=-1),dict(scaled="false"),dict(title="<"*61)]:
+            with self.assertRaises(s.GameError):self.create(**dict({"code":"OTHER"},**bad))
+        self.assertEqual(self.db.execute("SELECT COUNT(*) FROM campaigns").fetchone()[0],1)
+
+    def test_gift_and_promo_types_do_not_cross(self):
+        row,_=self.create()
+        with self.assertRaises(s.GameError):s.action(self.db,self.uid,self.p,dict(action="gift_claim",campaign_id=row["id"]),self.now)
+        self.assertEqual(self.p["cash"],500)
+        row,_=self.create(kind="news",cash=999999,energy=100)
+        self.assertEqual(row["cash"],0)
+        self.assertEqual(row["energy"],0)
+        with self.assertRaises(s.GameError):s.action(self.db,self.uid,self.p,dict(action="gift_claim",campaign_id=row["id"]),self.now)
+
 
 if __name__=="__main__":unittest.main()
