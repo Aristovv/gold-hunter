@@ -27,9 +27,9 @@ GENRES = [
     dict(id="food", name="Еда", icon="🍜", color="#d85e51", titles=["Готовлю за пять минут", "Проверяю популярный рецепт", "Дегустация вслепую"]),
 ]
 FORMATS = [
-    dict(id="short", name="Короткий ролик", energy=10, factor=1.0, duration=3600),
-    dict(id="video", name="Большое видео", energy=25, factor=3.1, duration=21600),
-    dict(id="live", name="Прямой эфир", energy=40, factor=5.8, duration=28800),
+    dict(id="short", name="Короткий ролик", energy=10, factor=1.0, duration=180),
+    dict(id="video", name="Большое видео", energy=25, factor=3.1, duration=480),
+    dict(id="live", name="Прямой эфир", energy=40, factor=5.8, duration=900),
 ]
 GEAR = [
     dict(id="phone", name="Смартфон", icon="📱", price=0, factor=1.0, desc="Твой первый инструмент"),
@@ -49,7 +49,9 @@ ADS = [
     dict(id="global", name="Мировой бренд", followers=1000000, reward=750000),
 ]
 COMMENTS = ["Жду следующий ролик!", "Это заслуживает больше просмотров", "Уже подписался!", "Вот это контент!", "Наконец-то нашёл интересный канал", "Продолжай в том же духе!"]
-ENERGY_PERIOD = 30
+MILESTONES = [(10,100),(100,400),(1000,1500),(10000,10000),(100000,65000),(1000000,400000),(10000000,2500000),(100000000,15000000)]
+PROMOTION = {"short": 100, "video": 250, "live": 500}
+ENERGY_PERIOD = 20
 MAX_POSTS = 60
 
 def connect():
@@ -100,7 +102,7 @@ def identity(data):
 def new_player(uid, now):
     return dict(name="Мой канал", cash=500, subs=0, views=0, likes=0, comments=0, revenue=0, count=0,
                 energy=100, energy_at=now, gear=0, posts=[], last_publish=0, daily_day=-1, daily_count=0,
-                daily_claimed=False, ad_day=-1, ads=[], boost=0, joined=now)
+                daily_claimed=False, ad_day=-1, ads=[], boost=0, joined=now, login_day=-1, login_streak=0, milestones=[])
 
 def load_player(db, uid, now):
     row = db.execute("SELECT data FROM creators WHERE uid=?", (uid,)).fetchone()
@@ -116,6 +118,10 @@ def trend(now):
 
 def refresh(p, now):
     day=int(now//86400)
+    # Lazy migration: preserve every existing player's money and video totals.
+    p.setdefault("login_day",-1)
+    p.setdefault("login_streak",0)
+    p.setdefault("milestones",[])
     if p["daily_day"] != day:
         p.update(daily_day=day,daily_count=0,daily_claimed=False)
     if p["ad_day"] != day:
@@ -130,7 +136,10 @@ def refresh(p, now):
         elapsed=max(0,now-v["at"])
         progress=min(1,elapsed/v["duration"])
         # Early views arrive immediately; the remainder trickles in while offline.
-        views=int(v["target"]*(0.15+0.85*progress**0.72))
+        if v.get("curve")==2:
+            views=int(v["target"]*(0.20+0.80*progress**0.55))
+        else:
+            views=int(v["target"]*(0.15+0.85*progress**0.72))
         for key,new in [("views",views),("subs",int(views*v["conversion"])),("likes",int(views*0.075)),
                         ("comments",int(views*0.009)),("revenue",int(views*0.16))]:
             delta=max(0,new-v[key])
@@ -152,7 +161,7 @@ def action(db,uid,p,data,now):
         f=lookup(FORMATS,data.get("format"))
         if not g or not f: raise GameError("Выбери жанр и формат.")
         if p["energy"]<f["energy"]: raise GameError("Недостаточно энергии.")
-        if now-p["last_publish"]<8: raise GameError("Следующий ролик можно выпустить через несколько секунд.")
+        if now-p["last_publish"]<5: raise GameError("Следующий ролик можно выпустить через несколько секунд.")
         if len(p["posts"])>=MAX_POSTS:
             if now-p["posts"][-1]["at"]<p["posts"][-1]["duration"]:
                 raise GameError("Студия занята. Дождись завершения старых публикаций.")
@@ -161,9 +170,9 @@ def action(db,uid,p,data,now):
         virality=rng.choices([1,2.4,8],[88,10,2])[0]
         trending=g["id"] in trend(now)
         boost=p["boost"]>0
-        target=int(min(250_000_000,(120+p["subs"]*0.28)*GEAR[p["gear"]]["factor"]*f["factor"]*(1.75 if trending else 1)*(1.5 if boost else 1)*rng.uniform(.8,1.35)*virality))
+        target=int(min(250_000_000,(320+p["subs"]*0.35)*GEAR[p["gear"]]["factor"]*f["factor"]*(1.75 if trending else 1)*(1.5 if boost else 1)*rng.uniform(.85,1.4)*virality*(1.5 if p["count"]==0 else 1)))
         v=dict(id=uuid.uuid4().hex[:12],genre=g["id"],format=f["id"],title=rng.choice(g["titles"]),at=now,duration=f["duration"],
-               target=max(30,target),conversion=rng.uniform(.035,.07),views=0,subs=0,likes=0,comments=0,revenue=0,viral=virality>1,trending=trending)
+               target=max(30,target),conversion=rng.uniform(.05,.085),views=0,subs=0,likes=0,comments=0,revenue=0,viral=virality>1,trending=trending,curve=2,promoted=False)
         p["posts"].insert(0,v)
         if p["energy"]==100:p["energy_at"]=now
         p["energy"]-=f["energy"]
@@ -173,6 +182,32 @@ def action(db,uid,p,data,now):
         if boost:p["boost"]-=1
         refresh(p,now)
         return "Ролик опубликован!" if virality==1 else "Ролик начинает залетать! 🔥"
+    if cmd=="login":
+        if p["login_day"]==day: raise GameError("Сегодня бонус уже получен.")
+        p["login_streak"]=min(7,p["login_streak"]+1) if p["login_day"]==day-1 else 1
+        p["login_day"]=day
+        reward=150+50*(p["login_streak"]-1)
+        p["cash"]+=reward
+        return f"Ежедневный подарок: +{reward} ₽"
+    if cmd=="milestone":
+        key=data.get("item")
+        goal=next((x for x in MILESTONES if str(x[0])==key),None)
+        if not goal or p["subs"]<goal[0] or goal[0] in p["milestones"]:
+            raise GameError("Достижение ещё недоступно или уже получено.")
+        p["milestones"].append(goal[0])
+        p["cash"]+=goal[1]
+        return f"Награда за {goal[0]} подписчиков: +{goal[1]} ₽"
+    if cmd=="promote":
+        v=next((v for v in p["posts"] if v["id"]==data.get("item")),None)
+        if not v or v.get("promoted") or now-v["at"]>=v["duration"] or v["target"]*165>250_000_000*100:
+            raise GameError("Продвижение этого видео уже недоступно.")
+        price=PROMOTION[v["format"]]
+        if p["cash"]<price:raise GameError("Не хватает игровых денег.")
+        p["cash"]-=price
+        v["target"]=min(250_000_000,v["target"]*165//100)
+        v["promoted"]=True
+        refresh(p,now)
+        return "Видео продвинуто! Охват увеличен до ×1,65."
     if cmd=="buy":
         i=p["gear"]+1
         if i>=len(GEAR) or data.get("item")!=GEAR[i]["id"]:raise GameError("Сначала купи предыдущее улучшение.")
@@ -240,10 +275,10 @@ def public_state(db,uid,p,now,message=""):
     for r in db.execute("SELECT c.id,u.data FROM collabs c JOIN creators u ON u.uid=c.sender WHERE c.receiver=? AND c.status='pending' AND c.created>? ORDER BY c.created DESC LIMIT 50",(uid,now-86400)):
         incoming.append(dict(id=r["id"],name=json.loads(r["data"])["name"]))
     safe=dict(p)
-    safe["posts"]=[{k:v for k,v in item.items() if k not in ("target","conversion")} for item in p["posts"]]
+    safe["posts"]=[dict({k:v for k,v in item.items() if k not in ("target","conversion")},can_promote=not item.get("promoted") and now-item["at"]<item["duration"] and item["target"]*165<=250_000_000*100) for item in p["posts"]]
     return dict(player=safe,genres=GENRES,formats=FORMATS,gear=GEAR,stages=STAGES,ads=ADS,
                 trends=trend(now),ranking=rank,place=position,incoming=incoming,now=now,energy_period=ENERGY_PERIOD,
-                day_end=(int(now//86400)+1)*86400,message=message,demo=uid.startswith("demo:"),comments=COMMENTS)
+                day_end=(int(now//86400)+1)*86400,milestones=MILESTONES,promotion=PROMOTION,version=2,message=message,demo=uid.startswith("demo:"),comments=COMMENTS)
 
 class Handler(BaseHTTPRequestHandler):
     def log_message(self, fmt,*args):
@@ -264,7 +299,7 @@ class Handler(BaseHTTPRequestHandler):
         if path in ("/","/index.html"):
             self.reply(200,(ROOT/"index.html").read_bytes(),"text/html; charset=utf-8")
         elif path=="/health":
-            self.reply(200,{"ok":True,"game":"blogger"})
+            self.reply(200,{"ok":True,"game":"blogger","version":2})
         else:self.reply(404,{"error":"Не найдено"})
     def do_POST(self):
         if urlsplit(self.path).path!="/api/blogger":

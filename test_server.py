@@ -118,4 +118,42 @@ class GameTest(unittest.TestCase):
         self.assertEqual(len(state["ranking"]),1)
         self.assertIsNone(s.identity({"demo":"not-a-valid-token"}))
 
+    def test_v2_login_streak_milestone_and_promotion(self):
+        self.act("login")
+        self.assertEqual(self.p["cash"],650)
+        with self.assertRaises(s.GameError):self.act("login")
+        self.now+=86400
+        s.refresh(self.p,self.now)
+        self.act("login")
+        self.assertEqual(self.p["login_streak"],2)
+        self.assertEqual(self.p["cash"],850)
+        self.p["subs"]=10
+        self.act("milestone",item="10")
+        self.assertEqual(self.p["cash"],950)
+        with self.assertRaises(s.GameError):self.act("milestone",item="10")
+        self.act("publish",genre="games",format="short")
+        video=self.p["posts"][0]
+        self.assertEqual(video["duration"],180)
+        target=video["target"]
+        views=video["views"]
+        self.act("promote",item=video["id"])
+        self.assertEqual(video["target"],target*165//100)
+        self.assertGreater(video["views"],views)
+        with self.assertRaises(s.GameError):self.act("promote",item=video["id"])
+
+    def test_legacy_migration(self):
+        # v1 player and post survive migration; old progress retains original curve.
+        for key in ("login_day","login_streak","milestones"):
+            self.p.pop(key,None)
+        self.p["posts"]=[dict(id="legacy",genre="games",format="short",title="Old video",at=self.now-3600,duration=3600,target=300,conversion=.05,views=200,subs=10,likes=15,comments=1,revenue=32,viral=False,trending=False)]
+        self.p.update(views=200,subs=10,likes=15,comments=1,revenue=32,cash=532)
+        s.refresh(self.p,self.now)
+        self.assertEqual(self.p["views"],300)
+        self.assertEqual(self.p["subs"],15)
+        self.assertEqual(self.p["cash"],548)
+        self.assertEqual(self.p["login_day"],-1)
+        self.assertEqual(self.p["milestones"],[])
+        s.refresh(self.p,self.now+30)
+        self.assertEqual(self.p["cash"],548)
+
 if __name__=="__main__":unittest.main()
