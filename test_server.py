@@ -438,13 +438,13 @@ class GameTest(unittest.TestCase):
         self.now=week+604800-120
         s.refresh(self.p,self.now)
         s.finalize_tournaments(self.db,self.now)
-        self.p.update(subs=450,week_views=0)
+        self.p.update(subs=450,week_views=0,week_league="bronze",week_subs=450)
         self.act("publish",genre="games",format="video")
         v=self.p["posts"][0]
         expected=s.post_views_at(v,week+604800)
         s.save_player(self.db,self.uid,self.p)
         for uid,score in (("vk:200",expected+100),("vk:300",1),("demo:abc",expected+10000)):
-            q=s.new_player(uid,self.now);s.refresh(q,self.now)
+            q=s.new_player(uid,self.now);q["subs"]=350;s.refresh(q,self.now)
             q["week_views"]=score
             s.save_player(self.db,uid,q)
         next_week=week+604800
@@ -464,5 +464,133 @@ class GameTest(unittest.TestCase):
         with self.assertRaises(s.GameError):s.tournament_claim(self.db,self.uid,self.p,dict(item=str(week)),next_week)
         s.finalize_tournaments(self.db,next_week+100)
         self.assertEqual(self.db.execute("SELECT COUNT(*) FROM tournament_results").fetchone()[0],4)
+
+    def test_league_lock_and_scoped_rank(self):
+        week=s.week_start(self.now)
+        entries=[("vk:201",990,300),("vk:202",1000,900),("demo:abc",990,1000)]
+        for uid,subs,score in entries:
+            q=s.new_player(uid,self.now)
+            q["subs"]=subs
+            s.refresh(q,self.now)
+            q["week_views"]=score
+            s.save_player(self.db,uid,q)
+        uid="vk:201"
+        q=s.load_player(self.db,uid,self.now)
+        self.assertEqual(q["week_league"],"bronze")
+        q["subs"]=1100
+        s.refresh(q,self.now+1)
+        s.save_player(self.db,uid,q)
+        self.assertEqual(q["week_league"],"bronze")
+        state=s.public_state(self.db,uid,q,self.now+1)
+        self.assertEqual(state["week_place"],1)
+        self.assertEqual([x["id"] for x in state["weekly"]],[uid])
+        self.assertEqual(state["tournament"]["league_subs"],990)
+        s.refresh(q,week+604800)
+        self.assertEqual(q["week_league"],"silver")
+        self.assertEqual(q["week_subs"],1100)
+
+    def test_prizes_and_past_goals_per_league(self):
+        wk=s.week_start(self.now)
+        s.finalize_tournaments(self.db,self.now)
+        for uid,subs,score in [(self.uid,500,1300),("vk:201",10000,30000),("vk:202",600,1000)]:
+            q=s.new_player(uid,self.now)
+            q["subs"]=subs
+            s.refresh(q,self.now)
+            q["week_views"]=score
+            s.save_player(self.db,uid,q)
+        # Legacy earned reward must remain immutable.
+        self.db.execute("INSERT INTO tournament_results(week,uid,scope,place,name,score,reward) VALUES(?,?,?,?,?,?,?)",(wk-604800,self.uid,"vk",1,"Старый",500,1500))
+        later=wk+604800
+        s.finalize_tournaments(self.db,later)
+        rows=self.db.execute("SELECT uid,reward,league FROM tournament_results WHERE week=? ORDER BY uid",(wk,)).fetchall()
+        self.assertEqual([tuple(r) for r in rows],[(self.uid,1500,"bronze"),("vk:201",18000,"gold"),("vk:202",900,"bronze")])
+        q=s.load_player(self.db,self.uid,later)
+        s.refresh(q,later)
+        g=s.public_weekly_goal(self.db,self.uid,q,later)
+        self.assertEqual(g["pending"][0]["reward"],300)
+        cash=q["cash"]
+        s.weekly_goal_claim(self.db,self.uid,q,{"item":str(wk)},later)
+        self.assertEqual(q["cash"],cash+300)
+        with self.assertRaises(s.GameError):s.weekly_goal_claim(self.db,self.uid,q,{"item":str(wk)},later)
+        with self.assertRaises(s.GameError):s.weekly_goal_claim(self.db,"vk:202",q,{"item":str(wk)},later)
+        cash=q["cash"]
+        s.tournament_claim(self.db,self.uid,q,{"item":str(wk-604800)},later)
+        self.assertEqual(q["cash"],cash+1500)
+        s.finalize_tournaments(self.db,later+1)
+        self.assertEqual(self.db.execute("SELECT COUNT(*) FROM tournament_results").fetchone()[0],4)
+
+    def test_current_goal_and_daily_scale(self):
+        q=s.new_player("vk:901",self.now)
+        q["subs"]=10000
+        s.refresh(q,self.now)
+        self.assertEqual(q["daily_reward"],800)
+        g=s.public_weekly_goal(self.db,"vk:901",q,self.now)
+        self.assertEqual((g["target"],g["reward"]),(18120,3600))
+        with self.assertRaises(s.GameError):s.weekly_goal_claim(self.db,"vk:901",q,{"item":str(g["week"])},self.now)
+        q["week_views"]=g["target"]
+        q["subs"]=30000
+        s.refresh(q,self.now+1)
+        self.assertEqual(q["daily_reward"],800)
+        cash=q["cash"]
+        s.weekly_goal_claim(self.db,"vk:901",q,{"item":str(g["week"])},self.now+1)
+        self.assertEqual(q["cash"],cash+3600)
+        q["daily_count"]=3
+        cash=q["cash"]
+        s.action(self.db,"vk:901",q,{"action":"daily"},self.now+1)
+        self.assertEqual(q["cash"],cash+800)
+        s.refresh(q,self.now+86400)
+        self.assertEqual(q["daily_reward"],1600)
+
+    def test_battle_reward_snapshot_and_wins(self):
+        other=s.new_player("vk:200",self.now)
+        self.p["subs"]=30000
+        other["subs"]=15000
+        s.refresh(other,self.now)
+        s.save_player(self.db,self.uid,self.p)
+        s.save_player(self.db,"vk:200",other)
+        self.act("battle_invite",target="vk:200")
+        b=s.public_battles(self.db,self.uid,self.now)[0]
+        self.assertEqual((b["prize_win"],b["prize_draw"],b["prize_loss"],b["prize_subs"]),(4500,1800,900,15000))
+        self.p["subs"]=100000
+        other["subs"]=110000
+        s.save_player(self.db,self.uid,self.p)
+        s.save_player(self.db,"vk:200",other)
+        s.battle_action(self.db,"vk:200",other,{"action":"battle_accept","item":b["id"]},self.now)
+        self.act("publish",genre="games",format="short")
+        s.action(self.db,"vk:200",other,dict(action="publish",genre="tech",format="video"),self.now)
+        self.now+=86401
+        result=s.public_battles(self.db,self.uid,self.now)[0]
+        self.assertIn(result["reward"],(4500,1800,900))
+        self.assertEqual(result["prize_win"],4500)
+        cash=self.p["cash"]
+        self.act("battle_claim",item=b["id"])
+        self.assertEqual(self.p["cash"],cash+result["reward"])
+        self.assertEqual(self.p["battle_wins"],int(result["mine"]>result["theirs"]))
+        with self.assertRaises(s.GameError):self.act("battle_claim",item=b["id"])
+        self.db.execute("INSERT INTO battles(id,sender,receiver,created,status) VALUES(?,?,?,?,?)",("legacy","vk:300","vk:400",self.now,"pending"))
+        self.assertEqual(tuple(self.db.execute("SELECT prize_win,prize_draw,prize_loss FROM battles WHERE id='legacy'").fetchone()),(500,200,100))
+
+    def test_v6_schema_migration_preserves_data(self):
+        import json
+        old_db=s.DB
+        s.DB=Path(self.temp.name)/"v6.db"
+        try:
+            q=s.new_player("vk:600",self.now)
+            q.update(subs=12500,cash=123456,week_views=7654)
+            with s.connect() as db:
+                db.execute("CREATE TABLE creators(uid TEXT PRIMARY KEY,data TEXT NOT NULL,subscribers INTEGER NOT NULL DEFAULT 0,week_start INTEGER NOT NULL DEFAULT -1,week_views INTEGER NOT NULL DEFAULT 0)")
+                db.execute("INSERT INTO creators VALUES(?,?,?,?,?)",("vk:600",json.dumps(q),q["subs"],q["week_start"],q["week_views"]))
+                db.execute("CREATE TABLE tournament_results(week INTEGER NOT NULL,uid TEXT NOT NULL,scope TEXT NOT NULL,place INTEGER NOT NULL,name TEXT NOT NULL,score INTEGER NOT NULL,reward INTEGER NOT NULL,claimed INTEGER NOT NULL DEFAULT 0,PRIMARY KEY(week,uid))")
+                db.execute("INSERT INTO tournament_results VALUES(?,?,?,?,?,?,?,?)",(q["week_start"]-604800,"vk:600","vk",1,"Старый",1000,1500,0))
+                db.execute("CREATE TABLE battles(id TEXT PRIMARY KEY,sender TEXT NOT NULL,receiver TEXT NOT NULL,created REAL NOT NULL,status TEXT NOT NULL,started REAL,ends REAL)")
+                db.execute("INSERT INTO battles VALUES(?,?,?,?,?,?,?)",("v6","vk:600","vk:601",self.now,"pending",None,None))
+            s.init_db()
+            s.init_db()
+            with s.connect() as db:
+                r=s.load_player(db,"vk:600",self.now)
+                self.assertEqual((r["week_league"],r["week_subs"],r["cash"],r["week_views"]),("gold",12500,123456,7654))
+                self.assertEqual(tuple(db.execute("SELECT league,reward,claimed FROM tournament_results").fetchone()),("legacy",1500,0))
+                self.assertEqual(tuple(db.execute("SELECT prize_win,prize_draw,prize_loss FROM battles").fetchone()),(500,200,100))
+        finally:s.DB=old_db
 
 if __name__=="__main__":unittest.main()

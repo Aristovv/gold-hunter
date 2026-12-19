@@ -120,7 +120,35 @@ STUDIO_ROOMS=[
 BRAND_NAMES={
     "games":"Пиксель", "life":"Уют", "humor":"Улыбка", "tech":"Импульс", "sport":"Старт", "food":"Вкус"
 }
-TOURNAMENT_PRIZES=(1500,900,500)
+# Prizes grow with the size of the channel. The weekly league is locked for the whole week.
+LEAGUES=[
+    dict(id="rookie",name="Стартовая",minimum=0,prizes=[500,300,150],battle=500,color="#b7a9c5"),
+    dict(id="bronze",name="Бронзовая",minimum=100,prizes=[1500,900,450],battle=500,color="#d59d75"),
+    dict(id="silver",name="Серебряная",minimum=1000,prizes=[5000,3000,1500],battle=1500,color="#b6cee4"),
+    dict(id="gold",name="Золотая",minimum=10000,prizes=[18000,10800,5400],battle=4500,color="#ffd384"),
+    dict(id="platinum",name="Платиновая",minimum=100000,prizes=[65000,39000,19500],battle=15000,color="#87e0cb"),
+    dict(id="diamond",name="Алмазная",minimum=1000000,prizes=[250000,150000,75000],battle=50000,color="#8dd4ff"),
+    dict(id="legend",name="Легендарная",minimum=10000000,prizes=[1000000,600000,300000],battle=150000,color="#cba0ff"),
+]
+def league_for(subscribers):
+    return next(l for l in reversed(LEAGUES) if subscribers>=l["minimum"])
+
+def league_by_id(lid):
+    return next((l for l in LEAGUES if l["id"]==lid),None)
+
+def league_snapshot(p):
+    return league_by_id(p.get("week_league")) or league_for(p["subs"])
+
+def goal_terms(subscribers,league):
+    return min(200_000_000,120+subscribers*18//10),max(100,league["prizes"][0]//5)
+
+def daily_reward(subscribers):
+    return 400+min(150_000,max(0,subscribers)//25)
+
+def battle_prizes(subscribers):
+    win=league_for(subscribers)["battle"]
+    return win,win*2//5,win//5
+
 QUALITY_DELTA={"weak":-2,"normal":0,"good":2,"viral":4}
 
 def specialty(p,gid):
@@ -225,6 +253,14 @@ def init_db():
         if "week_start" not in columns:db.execute("ALTER TABLE creators ADD COLUMN week_start INTEGER NOT NULL DEFAULT -1")
         if "week_views" not in columns:db.execute("ALTER TABLE creators ADD COLUMN week_views INTEGER NOT NULL DEFAULT 0")
         db.execute("CREATE INDEX IF NOT EXISTS creators_week ON creators(week_start,week_views DESC)")
+        if "week_league" not in columns:db.execute("ALTER TABLE creators ADD COLUMN week_league TEXT NOT NULL DEFAULT ''")
+        if "week_subs" not in columns:db.execute("ALTER TABLE creators ADD COLUMN week_subs INTEGER NOT NULL DEFAULT 0")
+        # For an in-progress v6 week, freeze each existing participant's current saved size.
+        # This is idempotent and does not change any counted views or completed results.
+        case=" ".join("WHEN subscribers >= "+str(l["minimum"])+" THEN '"+l["id"]+"'" for l in reversed(LEAGUES))
+        db.execute("UPDATE creators SET week_league=CASE "+case+" ELSE 'rookie' END,week_subs=subscribers WHERE week_league='' AND week_start>=0")
+        db.execute("CREATE INDEX IF NOT EXISTS creators_league_week ON creators(week_start,week_league,week_views DESC)")
+
         db.execute("CREATE TABLE IF NOT EXISTS tournament_meta (id INTEGER PRIMARY KEY CHECK(id=1), next_week INTEGER NOT NULL)")
         db.execute("""CREATE TABLE IF NOT EXISTS tournament_results (
             week INTEGER NOT NULL, uid TEXT NOT NULL, scope TEXT NOT NULL, place INTEGER NOT NULL,
@@ -232,7 +268,18 @@ def init_db():
             PRIMARY KEY(week,uid))""")
         db.execute("CREATE INDEX IF NOT EXISTS tournament_scope ON tournament_results(scope,week DESC,place)")
         db.execute("CREATE INDEX IF NOT EXISTS tournament_claims ON tournament_results(uid,claimed,week DESC)")
+        tournament_columns={r["name"] for r in db.execute("PRAGMA table_info(tournament_results)")}
+        if "league" not in tournament_columns:db.execute("ALTER TABLE tournament_results ADD COLUMN league TEXT NOT NULL DEFAULT 'legacy'")
+        db.execute("CREATE INDEX IF NOT EXISTS tournament_league ON tournament_results(scope,league,week DESC,place)")
+        db.execute("""CREATE TABLE IF NOT EXISTS weekly_goals (
+            week INTEGER NOT NULL, uid TEXT NOT NULL, league TEXT NOT NULL, target INTEGER NOT NULL,
+            reward INTEGER NOT NULL, score INTEGER NOT NULL, claimed INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(week,uid))""")
+        db.execute("CREATE INDEX IF NOT EXISTS weekly_goal_claims ON weekly_goals(uid,claimed,week DESC)")
+
         db.execute("""CREATE TABLE IF NOT EXISTS battles (id TEXT PRIMARY KEY, sender TEXT NOT NULL, receiver TEXT NOT NULL, created REAL NOT NULL, status TEXT NOT NULL, started REAL, ends REAL)""")
+        battle_columns={r["name"] for r in db.execute("PRAGMA table_info(battles)")}
+        for name,default in (("prize_win",500),("prize_draw",200),("prize_loss",100),("prize_subs",0)):
+            if name not in battle_columns:db.execute(f"ALTER TABLE battles ADD COLUMN {name} INTEGER NOT NULL DEFAULT {default}")
         db.execute("CREATE INDEX IF NOT EXISTS battles_sender ON battles(sender,status,created)")
         db.execute("CREATE INDEX IF NOT EXISTS battles_receiver ON battles(receiver,status,created)")
         db.execute("""CREATE TABLE IF NOT EXISTS battle_entries (battle_id TEXT NOT NULL, uid TEXT NOT NULL, post TEXT NOT NULL, PRIMARY KEY(battle_id,uid))""")
@@ -309,12 +356,21 @@ def new_player(uid, now):
                 daily_claimed=False, ad_day=-1, ads=[], boost=0, joined=now, login_day=-1, login_streak=0, milestones=[],week_start=week_start(now),week_views=0,battles_played=0,battle_wins=0)
 
 def load_player(db, uid, now):
-    row = db.execute("SELECT data FROM creators WHERE uid=?", (uid,)).fetchone()
-    return json.loads(row["data"]) if row else new_player(uid,now)
+    row = db.execute("SELECT data,week_league,week_subs FROM creators WHERE uid=?", (uid,)).fetchone()
+    if not row:return new_player(uid,now)
+    p=json.loads(row["data"])
+    if league_by_id(row["week_league"]):
+        p["week_league"],p["week_subs"]=row["week_league"],row["week_subs"]
+    return p
 
 def save_player(db, uid, p):
-    db.execute("INSERT INTO creators(uid,data,subscribers,week_start,week_views) VALUES (?,?,?,?,?) ON CONFLICT(uid) DO UPDATE SET data=excluded.data,subscribers=excluded.subscribers,week_start=excluded.week_start,week_views=excluded.week_views",
-               (uid,json.dumps(p,ensure_ascii=False,separators=(",",":")),p["subs"],p.get("week_start",-1),p.get("week_views",0)))
+    league=league_snapshot(p)
+    p["week_league"]=league["id"]
+    p.setdefault("week_subs",p["subs"])
+    db.execute("""INSERT INTO creators(uid,data,subscribers,week_start,week_views,week_league,week_subs) VALUES (?,?,?,?,?,?,?)
+        ON CONFLICT(uid) DO UPDATE SET data=excluded.data,subscribers=excluded.subscribers,week_start=excluded.week_start,
+        week_views=excluded.week_views,week_league=excluded.week_league,week_subs=excluded.week_subs""",
+        (uid,json.dumps(p,ensure_ascii=False,separators=(",",":")),p["subs"],p.get("week_start",-1),p.get("week_views",0),league["id"],p["week_subs"]))
 
 def trend(now):
     rng = random.Random(int(now//86400)+54946097)
@@ -383,7 +439,11 @@ def refresh(p, now):
     career_init(p)
     day=int(now//86400)
     current_week=week_start(now)
-    if p.get("week_start")!=current_week:p.update(week_start=current_week,week_views=0)
+    new_week=p.get("week_start")!=current_week
+    if new_week:p.update(week_start=current_week,week_views=0)
+    lock_league=new_week or not league_by_id(p.get("week_league"))
+    new_day=p["daily_day"]!=day
+    p.setdefault("weekly_goals_done",0)
     p.setdefault("battle_wins",0)
     p.setdefault("battles_played",0)
     # Lazy migration: preserve every existing player's money and video totals.
@@ -416,6 +476,8 @@ def refresh(p, now):
             if key=="views" and not v.get("legacy_balance") and v["at"]>=current_week:
                 p["week_views"]+=delta
         finish_reputation(p,v,now)
+    if lock_league:p.update(week_league=league_for(p["subs"])["id"],week_subs=p["subs"])
+    if new_day or "daily_reward" not in p:p["daily_reward"]=daily_reward(p["subs"])
     refresh_brand(p,now)
     if not p["studio_event"] and p["count"]>=2 and (p["count"]>=p["event_count"]+3 or day>p["event_day"]):
         candidates=[e for e in EVENTS if e["id"]!=p["last_event_kind"]]
@@ -459,7 +521,7 @@ def battle_reward(r,uid,entries,scores):
     if len(entries)!=2:return 0
     other=r["receiver"] if uid==r["sender"] else r["sender"]
     a,b=scores[uid],scores[other]
-    return 200 if a==b else 500 if a>b else 100
+    return r["prize_draw"] if a==b else r["prize_win"] if a>b else r["prize_loss"]
 
 def battle_action(db,uid,p,data,now):
     cmd=data["action"]
@@ -474,7 +536,10 @@ def battle_action(db,uid,p,data,now):
             raise GameError("У кого-то из вас уже есть батл или приглашение.")
         if db.execute("SELECT 1 FROM battles WHERE sender=? AND created>? LIMIT 1",(uid,now-BATTLE_PERIOD)).fetchone():
             raise GameError("Можно вызвать соперника один раз за 24 часа.")
-        db.execute("INSERT INTO battles(id,sender,receiver,created,status) VALUES(?,?,?,?,?)",(uuid.uuid4().hex,uid,target,now,"pending"))
+        size=min(p["subs"],json.loads(row["data"])["subs"])
+        win,draw,loss=battle_prizes(size)
+        db.execute("INSERT INTO battles(id,sender,receiver,created,status,prize_win,prize_draw,prize_loss,prize_subs) VALUES(?,?,?,?,?,?,?,?,?)",
+                   (uuid.uuid4().hex,uid,target,now,"pending",win,draw,loss,size))
         return "Вызов отправлен! Ждём согласия соперника."
     if cmd in ("battle_accept","battle_decline","battle_cancel"):
         r=db.execute("SELECT * FROM battles WHERE id=? AND status='pending' AND created>?",(str(data.get("item","")),now-BATTLE_PERIOD)).fetchone()
@@ -498,7 +563,7 @@ def battle_action(db,uid,p,data,now):
         db.execute("INSERT INTO battle_claims VALUES(?,?,?)",(r["id"],uid,reward))
         if len(entries)==2:
             p["battles_played"]+=1
-            if reward==500:p["battle_wins"]+=1
+            if scores[uid]>scores[r["receiver"] if uid==r["sender"] else r["sender"]]:p["battle_wins"]+=1
         p["cash"]+=reward
         p["revenue"]+=reward
         return f"Награда за батл: +{reward} ₽." if reward else "Батл не состоялся: нужны публикации обоих участников."
@@ -512,7 +577,7 @@ def public_battles(db,uid,now):
         other=r["receiver"] if uid==r["sender"] else r["sender"]
         other_row=db.execute("SELECT data FROM creators WHERE uid=?",(other,)).fetchone()
         other_name=json.loads(other_row["data"])["name"] if other_row else "Блогер"
-        entry=dict(id=r["id"],opponent=other_name,opponent_id=other,incoming=r["receiver"]==uid,status=r["status"])
+        entry=dict(id=r["id"],opponent=other_name,opponent_id=other,incoming=r["receiver"]==uid,status=r["status"],prize_win=r["prize_win"],prize_draw=r["prize_draw"],prize_loss=r["prize_loss"],prize_subs=r["prize_subs"])
         if r["status"]=="pending":
             entry["ends"]=r["created"]+BATTLE_PERIOD
         else:
@@ -543,14 +608,12 @@ def finalize_tournaments(db,now):
     current=week_start(now)
     meta=db.execute("SELECT next_week FROM tournament_meta WHERE id=1").fetchone()
     if meta is None:
-        # First use after v6 deployment: award the active week, never historical weeks.
         db.execute("INSERT INTO tournament_meta(id,next_week) VALUES(1,?)",(current,))
         return
     if current<=meta["next_week"]:return
-    # This runs inside the existing write transaction BEFORE any account resets its weekly counter.
-    # Keep only three winners per week/scope instead of materializing all users in memory.
+    # Always finalize before any weekly reset, accounting for offline distribution.
     best={}
-    rows=db.execute("SELECT uid,data,week_start,week_views FROM creators WHERE week_start>=? AND week_start<?",(meta["next_week"],current))
+    rows=db.execute("SELECT uid,data,week_start,week_views,week_league,week_subs,subscribers FROM creators WHERE week_start>=? AND week_start<?",(meta["next_week"],current))
     for row in rows:
         uid=row["uid"]
         scope=uid.split(":")[0]
@@ -558,16 +621,48 @@ def finalize_tournaments(db,now):
         week=row["week_start"]
         score=tournament_score(row,week)
         if score<=0:continue
+        league=league_by_id(row["week_league"]) or league_for(row["subscribers"])
+        start_subs=row["week_subs"] if league_by_id(row["week_league"]) else row["subscribers"]
+        target,reward=goal_terms(start_subs,league)
+        if score>=target:
+            db.execute("INSERT OR IGNORE INTO weekly_goals(week,uid,league,target,reward,score) VALUES(?,?,?,?,?,?)",(week,uid,league["id"],target,reward,score))
         entry=(score,uid,json.loads(row["data"])["name"])
-        group=best.setdefault((week,scope),[])
+        group=best.setdefault((week,scope,league["id"]),[])
         group.append(entry)
         group.sort(key=lambda e:(-e[0],e[1]))
         del group[3:]
-    for (week,scope),group in best.items():
+    for (week,scope,lid),group in best.items():
+        league=league_by_id(lid)
         for place,(score,uid,name) in enumerate(group,1):
-            db.execute("INSERT OR IGNORE INTO tournament_results(week,uid,scope,place,name,score,reward) VALUES(?,?,?,?,?,?,?)",
-                       (week,uid,scope,place,name,score,TOURNAMENT_PRIZES[place-1]))
+            db.execute("INSERT OR IGNORE INTO tournament_results(week,uid,scope,place,name,score,reward,league) VALUES(?,?,?,?,?,?,?,?)",
+                       (week,uid,scope,place,name,score,league["prizes"][place-1],lid))
     db.execute("UPDATE tournament_meta SET next_week=? WHERE id=1",(current,))
+
+def weekly_goal_claim(db,uid,p,data,now):
+    raw=data.get("item")
+    if not isinstance(raw,str) or not re.fullmatch(r"[0-9]{1,12}",raw):raise GameError("Выбери недельную цель.")
+    wk=int(raw)
+    current=week_start(now)
+    if wk==current:
+        league=league_snapshot(p)
+        target,reward=goal_terms(p.get("week_subs",p["subs"]),league)
+        score=p["week_views"]
+        if score<target:raise GameError("Цель ещё не выполнена.")
+        db.execute("INSERT OR IGNORE INTO weekly_goals(week,uid,league,target,reward,score) VALUES(?,?,?,?,?,?)",(wk,uid,league["id"],target,reward,score))
+    row=db.execute("SELECT * FROM weekly_goals WHERE week=? AND uid=? AND claimed=0",(wk,uid)).fetchone()
+    if not row or wk>current:raise GameError("Награда недоступна или уже получена.")
+    db.execute("UPDATE weekly_goals SET claimed=1 WHERE week=? AND uid=?",(wk,uid))
+    p["cash"]+=row["reward"]
+    p["weekly_goals_done"]=p.get("weekly_goals_done",0)+1
+    return f"Недельная цель выполнена! +{row['reward']} ₽."
+
+def public_weekly_goal(db,uid,p,now):
+    wk=week_start(now)
+    league=league_snapshot(p)
+    target,reward=goal_terms(p.get("week_subs",p["subs"]),league)
+    row=db.execute("SELECT claimed FROM weekly_goals WHERE week=? AND uid=?",(wk,uid)).fetchone()
+    pending=[dict(r) for r in db.execute("SELECT week,target,reward,score,league FROM weekly_goals WHERE uid=? AND claimed=0 AND week<? ORDER BY week DESC LIMIT 20",(uid,wk))]
+    return dict(week=wk,target=target,reward=reward,score=p["week_views"],claimed=bool(row and row["claimed"]),pending=pending)
 
 def tournament_claim(db,uid,p,data,now):
     raw=data.get("item")
@@ -579,14 +674,16 @@ def tournament_claim(db,uid,p,data,now):
     p["tournament_medals"][str(r["place"])]+=1
     return f"Приз турнира: +{r['reward']} ₽!"
 
-def public_tournament(db,uid,now):
+def public_tournament(db,uid,now,p=None):
+    if p is None:p=load_player(db,uid,now)
+    league=league_snapshot(p)
     scope=uid.split(":")[0]
-    latest=db.execute("SELECT MAX(week) FROM tournament_results WHERE scope=?",(scope,)).fetchone()[0]
-    winners=[] if latest is None else [dict(week=r["week"],place=r["place"],name=r["name"],score=r["score"],reward=r["reward"],mine=r["uid"]==uid)
-        for r in db.execute("SELECT * FROM tournament_results WHERE scope=? AND week=? ORDER BY place",(scope,latest))]
-    pending=[dict(week=r["week"],place=r["place"],score=r["score"],reward=r["reward"]) for r in db.execute(
-        "SELECT week,place,score,reward FROM tournament_results WHERE uid=? AND claimed=0 ORDER BY week DESC LIMIT 20",(uid,))]
-    return dict(prizes=TOURNAMENT_PRIZES,week=week_start(now),last_week=latest,winners=winners,pending=pending)
+    latest=db.execute("SELECT MAX(week) FROM tournament_results WHERE scope=? AND league=?",(scope,league["id"])).fetchone()[0]
+    winners=[] if latest is None else [dict(week=r["week"],place=r["place"],name=r["name"],score=r["score"],reward=r["reward"],mine=r["uid"]==uid,league=r["league"])
+        for r in db.execute("SELECT * FROM tournament_results WHERE scope=? AND league=? AND week=? ORDER BY place",(scope,league["id"],latest))]
+    pending=[dict(week=r["week"],place=r["place"],score=r["score"],reward=r["reward"],league=r["league"]) for r in db.execute(
+        "SELECT week,place,score,reward,league FROM tournament_results WHERE uid=? AND claimed=0 ORDER BY week DESC LIMIT 20",(uid,))]
+    return dict(prizes=league["prizes"],league=league["id"],league_subs=p.get("week_subs",p["subs"]),leagues=LEAGUES,week=week_start(now),last_week=latest,winners=winners,pending=pending)
 
 def action(db,uid,p,data,now):
     cmd=data.get("action","state")
@@ -606,6 +703,7 @@ def action(db,uid,p,data,now):
         p["studio_theme"]=theme["id"]
         return "Оформление студии изменено."
     if cmd=="tournament_claim":return tournament_claim(db,uid,p,data,now)
+    if cmd=="weekly_goal_claim":return weekly_goal_claim(db,uid,p,data,now)
     if isinstance(cmd,str) and cmd.startswith("battle_"):return battle_action(db,uid,p,data,now)
     if cmd=="publish":
         g=lookup(GENRES,data.get("genre"))
@@ -700,9 +798,10 @@ def action(db,uid,p,data,now):
         return "Оборудование улучшено."
     if cmd=="daily":
         if p["daily_count"]<3 or p["daily_claimed"]:raise GameError("Задание ещё не выполнено или награда уже получена.")
-        p["cash"]+=400
+        reward=p.get("daily_reward",400)
+        p["cash"]+=reward
         p["daily_claimed"]=True
-        return "Награда получена: 400 ₽"
+        return f"Награда получена: {reward} ₽"
     if cmd=="ad":
         ad=lookup(ADS,data.get("item"))
         if not ad or p["subs"]<ad["followers"] or ad["id"] in p["ads"]:raise GameError("Контракт недоступен.")
@@ -784,17 +883,18 @@ def public_state(db,uid,p,now,message=""):
                          can_promote=not item.get("promoted") and not post_finished(item,now) and item["target"]<MAX_VIEWS) for item in p["posts"]]
     wk=week_start(now)
     weekly=[]
-    for i,r in enumerate(db.execute("SELECT uid,data,week_views FROM creators WHERE uid LIKE ? AND week_start=? AND week_views>0 ORDER BY week_views DESC,uid ASC LIMIT 20",(scope,wk)),1):
+    league=league_snapshot(p)
+    for i,r in enumerate(db.execute("SELECT uid,data,week_views FROM creators WHERE uid LIKE ? AND week_start=? AND week_league=? AND week_views>0 ORDER BY week_views DESC,uid ASC LIMIT 20",(scope,wk,league["id"])),1):
         q=json.loads(r["data"])
         weekly.append(dict(id=r["uid"],name=q["name"],views=r["week_views"],mine=r["uid"]==uid,place=i,vk_profile=vk_profile(r["uid"],q.get("vk_profile"))))
-    week_place=db.execute("SELECT COUNT(*) FROM creators WHERE uid LIKE ? AND week_start=? AND (week_views>? OR (week_views=? AND uid<?))",(scope,wk,p["week_views"],p["week_views"],uid)).fetchone()[0]+1 if p["week_views"] else None
+    week_place=db.execute("SELECT COUNT(*) FROM creators WHERE uid LIKE ? AND week_start=? AND week_league=? AND (week_views>? OR (week_views=? AND uid<?))",(scope,wk,league["id"],p["week_views"],p["week_views"],uid)).fetchone()[0]+1 if p["week_views"] else None
     return dict(player=safe,genres=GENRES,formats=[dict(f,energy=energy_cost(p,f),base_energy=f["energy"]) for f in FORMATS],gear=GEAR,stages=STAGES,ads=ADS,
                 trends=trend(now),ranking=rank,place=position,incoming=incoming,now=now,energy_period=ENERGY_PERIOD,
-                day_end=(int(now//86400)+1)*86400,milestones=MILESTONES,promotion=PROMOTION,version=6,event=public_event(p),message=message,demo=uid.startswith("demo:"),comments=COMMENTS,
+                day_end=(int(now//86400)+1)*86400,milestones=MILESTONES,promotion=PROMOTION,version=7,event=public_event(p),message=message,demo=uid.startswith("demo:"),comments=COMMENTS,
                 publish_wait=max(0,math.ceil(p["last_publish"]+PUBLISH_COOLDOWN-now)),trend_factor=TREND_FACTOR,boost_factor=BOOST_FACTOR,
                 promotion_factor=PROMOTE_FACTOR,battles=public_battles(db,uid,now),weekly=weekly,week_end=wk+604800,week_place=week_place,
                 specialties=[specialty(p,g["id"]) for g in GENRES],team=TEAM,studio_themes=STUDIO_THEMES,studio_rooms=STUDIO_ROOMS,
-                brand=public_brand(p,now),tournament=public_tournament(db,uid,now))
+                brand=public_brand(p,now),tournament=public_tournament(db,uid,now,p),weekly_goal=public_weekly_goal(db,uid,p,now))
 
 class Handler(BaseHTTPRequestHandler):
     def log_message(self, fmt,*args):
@@ -815,7 +915,7 @@ class Handler(BaseHTTPRequestHandler):
         if path in ("/","/index.html"):
             self.reply(200,(ROOT/"index.html").read_bytes(),"text/html; charset=utf-8")
         elif path=="/health":
-            self.reply(200,{"ok":True,"game":"blogger","version":6})
+            self.reply(200,{"ok":True,"game":"blogger","version":7})
         else:self.reply(404,{"error":"Не найдено"})
     def do_POST(self):
         if urlsplit(self.path).path!="/api/blogger":

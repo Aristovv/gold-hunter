@@ -48,7 +48,7 @@ assert(!document.getElementById('main').innerHTML.includes('data-action="battle_
 assert(document.getElementById('main').innerHTML.includes('data-action="battle_claim"'));
 assert(document.getElementById('main').innerHTML.includes('Победа!'));
 vm.runInContext('rankMode="week";render()',context);
-assert(document.getElementById('main').innerHTML.includes('Твоя позиция за неделю'));
+assert(document.getElementById('main').innerHTML.includes('Твоя позиция в лиге'));
 assert(document.getElementById('main').innerHTML.includes('85<small>просмотров'));
 vm.runInContext('tab="home";render()',context);
 assert(document.getElementById('main').innerHTML.includes('hero-name-link'));
@@ -91,7 +91,7 @@ vm.runInContext('tab="home";render()',context);
 let home6=document.getElementById('main').innerHTML;
 assert(home6.includes('studio-art'));
 assert(home6.includes('Новое предложение бренда'));
-assert(home6.includes('Приз недельного турнира'));
+assert(home6.includes('Недельные награды'));
 assert(home6.includes('72/100'));
 const art1=vm.runInContext('studioArt()',context);
 state.player.gear=11;
@@ -124,4 +124,35 @@ vm.runInContext('showDetails("one")',context);
 assert(document.getElementById('modal-body').innerHTML.includes('Удачная публикация'));
 vm.runInContext('openCompose("games")',context);
 assert(document.getElementById('modal-body').innerHTML.includes('Ур. 2 · +3%'));
+state.version=7;
+state.player.subs=1200;
+state.player.daily_reward=448;
+state.player.weekly_goals_done=1;
+state.tournament.league='silver';
+state.tournament.league_subs=1100;
+state.tournament.prizes=[5000,3000,1500];
+state.tournament.leagues=[
+ {id:'rookie',name:'Стартовая',minimum:0,prizes:[500,300,150],battle:500,color:'#abc'},
+ {id:'silver',name:'Серебряная',minimum:1000,prizes:[5000,3000,1500],battle:1500,color:'#def'},
+ {id:'legend',name:'Легендарная',minimum:10000000,prizes:[1000000,600000,300000],battle:150000,color:'#def'}
+];
+state.weekly_goal={week:state.tournament.week,target:2100,reward:1000,score:2100,claimed:false,pending:[{week:state.tournament.last_week,target:1200,reward:300,score:1300}]};
+vm.runInContext('tab="rank";rankMode="week";leagueTableOpen=true;render()',context);
+let weekly7=document.getElementById('main').innerHTML;
+assert(weekly7.includes('Серебряная лига'));
+assert(weekly7.includes('Легендарная'));
+assert(weekly7.includes('Личная цель недели'));
+assert(weekly7.includes('Выполненная цель недели'));
+assert(weekly7.includes('data-action="weekly_goal_claim"'));
+assert(weekly7.includes('5 000')||weekly7.includes('5 000'));
+state.battles=[];
+state.ranking[1].subs=1400;
+vm.runInContext('rankMode="subs";render()',context);
+assert(document.getElementById('main').innerHTML.includes('⚔ Батл · 1 500')||document.getElementById('main').innerHTML.includes('⚔ Батл · 1 500'));
+state.battles=[{id:'prizes',opponent:'Другой канал',incoming:true,status:'pending',ends:state.now+50000,prize_win:1500,prize_draw:600,prize_loss:300,prize_subs:1200}];
+vm.runInContext('render()',context);
+assert(document.getElementById('main').innerHTML.includes('Ничья'));
+assert(document.getElementById('main').innerHTML.includes('Расчёт по'));
+vm.runInContext('tab="home";render()',context);
+assert(document.getElementById('main').innerHTML.includes('448'));
 console.log('Frontend render smoke test passed.');
