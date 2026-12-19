@@ -34,6 +34,67 @@ class GameTest(unittest.TestCase):
     def act(self,action,**kw):
         return s.action(self.db,self.uid,self.p,dict(action=action,**kw),self.now)
 
+    def test_v9_notifications_plaques_and_legacy_save(self):
+        # A legacy account gets already-earned plaques, but no retroactive money or unread alerts.
+        self.p.pop("plaques_seen")
+        self.p.pop("notices")
+        self.p["subs"]=499
+        cash=self.p["cash"]
+        s.refresh(self.p,self.now)
+        self.assertEqual(self.p["notices"],[])
+        self.assertEqual(self.p["cash"],cash)
+        self.assertEqual(self.p["plaques_seen"],["first100"])
+        self.p["subs"]=500
+        s.refresh(self.p,self.now)
+        self.assertEqual(len(self.p["notices"]),1)
+        self.assertEqual(self.p["notices"][0]["kind"],"award")
+        self.assertEqual(self.p["cash"],cash)
+        s.refresh(self.p,self.now+1)
+        self.assertEqual(len(self.p["notices"]),1)
+        self.act("notices_read")
+        self.assertTrue(self.p["notices"][0]["read"])
+        s.save_player(self.db,self.uid,self.p)
+        self.p=s.load_player(self.db,self.uid,self.now)
+        s.refresh(self.p,self.now+2)
+        self.assertTrue(self.p["notices"][0]["read"])
+        state=s.public_state(self.db,self.uid,self.p,self.now)
+        self.assertEqual(state["version"],9)
+        self.assertEqual(sum(a["earned"] for a in state["plaques"]),2)
+
+    def test_v9_view_alerts_and_stable_comments(self):
+        self.act("publish",genre="games",format="short")
+        v=self.p["posts"][0]
+        v.update(target=600,viral=True,notice_views=0,notice_viral=False,views=0,initial_share=0)
+        s.refresh(self.p,self.now)
+        self.assertFalse(any(n["kind"]=="viral" for n in self.p["notices"]))
+        s.refresh(self.p,self.now+v["duration"])
+        alerts=[n for n in self.p["notices"] if n.get("post")==v["id"]]
+        self.assertEqual(len(alerts),1)
+        self.assertEqual(alerts[0]["kind"],"viral")
+        self.assertIn("600",alerts[0]["body"])
+        s.refresh(self.p,self.now+v["duration"]+60)
+        self.assertEqual(1,len([n for n in self.p["notices"] if n.get("post")==v["id"]]))
+        v["comments"]=3
+        first=s.comment_entries(v)
+        v["comments"]=20
+        more=s.comment_entries(v)
+        self.assertEqual(first,more[:3])
+        self.assertEqual(len(more),12)
+        self.assertEqual(len({c["name"] for c in more}),12)
+        self.assertEqual(len({c["text"] for c in more}),12)
+        self.assertEqual(s.video_comments(v),[c["text"] for c in more[:5]])
+
+    def test_v9_five_covers_no_recent_repeats(self):
+        covers=[]
+        for i in range(5):
+            self.p["energy"]=100
+            self.act("publish",genre="food",format="short")
+            covers.append(self.p["posts"][0]["cover"])
+            self.now+=s.PUBLISH_COOLDOWN
+            s.refresh(self.p,self.now)
+        self.assertEqual(set(covers),set(range(5)))
+        self.assertEqual(s.cover_variant({"id":"legacy","cover":2}),2)
+
     def test_signed_launch(self):
         old=s.SECRET
         s.SECRET="test-only-secret"
