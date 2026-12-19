@@ -288,3 +288,55 @@ if(process.env.STUDIO_QA_DIR){
   }
 }
 console.log('Version 11 render tests passed.');
+state.version=12;state.cover_count=5;
+state.genres[0].titles=['Первый вариант','Второй вариант','Третий вариант','Четвёртый вариант'];
+state.player.posts[0].title='Первый вариант';state.player.posts[0].cover=0;
+vm.runInContext('closeModal();openCompose("games")',context);
+let compose12=document.getElementById('modal-body').innerHTML;
+assert(compose12.includes('Название и обложка'));
+assert(compose12.includes('Второй вариант'));
+assert.strictEqual(vm.runInContext('videoCover',context),1);
+assert(!compose12.includes('id="video-title-input"'));
+vm.runInContext('packagingOpen=true;drawModal()',context);
+compose12=document.getElementById('modal-body').innerHTML;
+assert(compose12.includes('id="video-title-input"'));
+assert.strictEqual((compose12.match(/data-video-cover=/g)||[]).length,5);
+assert(compose12.includes('data-title-preset="2"'));
+vm.runInContext('videoTitle="Мой <особый> ролик";videoCover=4;drawModal()',context);
+compose12=document.getElementById('modal-body').innerHTML;
+assert(compose12.includes('Мой &lt;особый&gt; ролик'));
+assert(compose12.includes('data-video-cover="4" class="selected"'));
+assert(vm.runInContext('validPackaging()',context));
+vm.runInContext('videoTitle="x";drawModal()',context);
+assert(!vm.runInContext('validPackaging()',context));
+assert(document.getElementById('modal-body').innerHTML.includes('data-action="publish" disabled'));
+const video12=state.player.posts[0];
+video12.analytics={retention:68,minimum_views:15,sources:{recommendations:100,search:20,followers:80,promotion:0}};
+video12.quality='good';video12.reputation_done=true;video12.delivery_progress=100;video12.momentum='finished';
+vm.runInContext('closeModal();showDetails("one")',context);
+const details12=document.getElementById('modal-body').innerHTML;
+assert(details12.includes('Удержание аудитории'));
+assert(details12.includes('68%'));
+assert(details12.includes('Источники просмотров'));
+assert(details12.includes('Рекомендации')&&details12.includes('Поиск')&&details12.includes('Подписчики')&&details12.includes('Продвижение'));
+vm.runInContext('closeModal();tab="home";render()',context);
+assert(document.getElementById('main').innerHTML.includes('studio-mood-good'));
+assert(document.getElementById('main').innerHTML.includes('Удачный ролик'));
+assert(vm.runInContext('studioArt("recording")',context).includes('studio-mood-normal'));
+video12.quality='weak';video12.analytics.retention=null;
+vm.runInContext('showDetails("one")',context);
+assert(document.getElementById('modal-body').innerHTML.includes('Появится от 15 просмотров'));
+vm.runInContext('closeModal();tab="home";render()',context);
+assert(document.getElementById('main').innerHTML.includes('studio-mood-weak'));
+const v12Weak=vm.runInContext('studioArt()',context);
+video12.quality='viral';
+const v12Viral=vm.runInContext('studioArt()',context);
+assert(v12Viral.includes('class="mood-sparks"'));
+assert.notStrictEqual(v12Weak,v12Viral);
+if(process.env.STUDIO_QA_DIR){
+  for(const q of ['normal','weak','good','viral']){
+    video12.quality=q;state.player.subs_peak=state.player.subs=1000;state.player.gear=3;state.player.studio_theme='midnight';state.player.decor_equipped={};
+    fs.writeFileSync(process.env.STUDIO_QA_DIR+'/mood-'+q+'.svg',vm.runInContext('studioArt()',context));
+  }
+}
+console.log('Version 12 render tests passed.');

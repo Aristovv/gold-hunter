@@ -34,6 +34,84 @@ class GameTest(unittest.TestCase):
     def act(self,action,**kw):
         return s.action(self.db,self.uid,self.p,dict(action=action,**kw),self.now)
 
+    def test_v12_title_cover_validation_and_legacy_clients(self):
+        for args in (dict(title="x"),dict(title="a"*65),dict(title="abc\u202e"),dict(title=42),
+                     dict(title="    "),dict(title=".."),dict(cover=True),dict(cover=5),dict(cover="1"),dict(cover=None)):
+            with self.assertRaises(s.GameError):self.act("publish",genre="games",format="short",**args)
+        self.assertEqual(self.p["count"],0)
+        self.assertEqual(self.p["energy"],100)
+        self.act("publish",genre="games",format="short",title="  Мой   новый ролик 🎮  ",cover=4)
+        v=self.p["posts"][0]
+        self.assertEqual(v["title"],"Мой новый ролик 🎮")
+        self.assertEqual(v["cover"],4)
+        self.assertEqual(v["duration"],2700)
+        self.assertIn("source_mix",v)
+        state=s.public_state(self.db,self.uid,self.p,self.now)
+        shown=state["player"]["posts"][0]
+        self.assertEqual(state["cover_count"],5)
+        self.assertEqual(shown["title"],v["title"])
+        self.assertEqual(shown["cover"],4)
+        self.assertNotIn("source_mix",shown)
+        self.assertNotIn("retention_goal",shown)
+        self.assertNotIn("promotion_extra",shown)
+        self.assertEqual(sum(shown["analytics"]["sources"].values()),v["views"])
+        self.assertEqual(shown["analytics"]["sources"]["followers"],0)
+        # New server still accepts legacy publish requests without title/cover.
+        self.now+=s.PUBLISH_COOLDOWN
+        s.refresh(self.p,self.now)
+        self.act("publish",genre="games",format="short")
+        self.assertNotEqual(self.p["posts"][0]["cover"],4)
+        self.assertTrue(self.p["posts"][0]["title"])
+
+    def test_v12_source_allocation_has_no_inflation_or_backwards_counts(self):
+        self.p["subs"]=6000
+        self.act("publish",genre="tech",format="video")
+        v=self.p["posts"][0]
+        self.assertEqual(sum(v["source_mix"].values()),100)
+        self.assertGreater(v["source_mix"]["followers"],0)
+        prev={k:0 for k in s.SOURCE_KEYS}
+        for n in range(401):
+            v["views"]=n
+            analytics=s.video_analytics(v)
+            sources=analytics["sources"]
+            self.assertEqual(sum(sources.values()),n)
+            for k in prev:self.assertGreaterEqual(sources[k],prev[k])
+            self.assertEqual(analytics["retention"] is None,n<15)
+            prev=sources
+        self.assertTrue(20<=v["retention_goal"]<=72)
+        v["views"]=250_000_000
+        self.assertEqual(sum(s.video_analytics(v)["sources"].values()),v["views"])
+        v.pop("source_mix")
+        self.assertIsNone(s.video_analytics(v))
+
+    def test_v12_paid_promotion_separated_without_changing_original_reach(self):
+        self.p.update(subs=6000,cash=10000)
+        s.refresh(self.p,self.now)
+        c=self.p["brand_contract"]
+        self.act("brand_accept",item=c["id"])
+        self.act("publish",genre=c["genre"],format="video",title="Мой обзор",cover=0)
+        v=self.p["posts"][0];original=v["target"]
+        snapshot=c["entries"][0].copy()
+        self.now+=120
+        s.refresh(self.p,self.now)
+        before=s.video_analytics(v)["sources"].copy()
+        self.act("promote",item=v["id"])
+        self.assertGreater(v["target"],original)
+        self.assertEqual(v["promotion_extra"],v["target"]-original)
+        self.assertEqual(s.video_analytics(v)["sources"]["promotion"],0)
+        self.assertEqual(snapshot,c["entries"][0])
+        base=v["views"]
+        last=before|{"promotion":0}
+        for n in range(base,v["target"]+1):
+            v["views"]=n
+            current=s.video_analytics(v)["sources"]
+            self.assertEqual(sum(current.values()),n)
+            self.assertTrue(all(current[k]>=last[k] for k in last))
+            last=current
+        self.assertEqual(last["promotion"],v["target"]-original)
+        self.assertEqual(sum(last[k] for k in s.SOURCE_KEYS),original)
+        self.assertEqual(s.post_views_at(snapshot,self.now+100000),original)
+
     def test_v11_varied_but_bounded_reach(self):
         self.p["subs"]=450
         self.p["gear"]=2
@@ -210,7 +288,7 @@ class GameTest(unittest.TestCase):
         s.refresh(self.p,self.now+2)
         self.assertTrue(self.p["notices"][0]["read"])
         state=s.public_state(self.db,self.uid,self.p,self.now)
-        self.assertEqual(state["version"],11)
+        self.assertEqual(state["version"],12)
         self.assertEqual(sum(a["earned"] for a in state["plaques"]),2)
 
     def test_v9_view_alerts_and_stable_comments(self):
