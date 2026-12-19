@@ -1,331 +1,302 @@
-import json, time, sqlite3, secrets, random, threading, os
-import hmac, hashlib, base64, html
-from urllib.parse import parse_qsl, urlencode
+"""Блогер: путь к славе — сервер VK Mini Apps, Python 3.10+."""
+import base64
+import hashlib
+import hmac
+import json
+import os
+import random
+import re
+import sqlite3
+import time
+import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-DB=os.environ.get('GOSPODSTVO_DB','/var/lib/gospodstvo/world.db')
-os.makedirs(os.path.dirname(DB),exist_ok=True)
-lock=threading.RLock()
-db=sqlite3.connect(DB,check_same_thread=False)
-db.execute('CREATE TABLE IF NOT EXISTS world (id INTEGER PRIMARY KEY, data TEXT)')
-row=db.execute('SELECT data FROM world WHERE id=1').fetchone()
-names=['Алекс','Макс','Виктор','Роман','Даниил','Артур','Марк','Лев','Игорь','Олег']
-W=json.loads(row[0]) if row else dict(last=time.time(),players={str(i):dict(name=names[i%10]+' '+str(i+1),cash=10000,bot=True) for i in range(500)},agents=[dict(id=i,name='Агент '+str(i+1),price=1000+i*i//8,income=max(1,(1000+i*i//8)//(250+i//2)),owner=None) for i in range(500)])
-# Migrate legacy AI competitors into passive market inventory.
-for a in W['agents']:
- if a['owner'] in W['players'] and W['players'][a['owner']]['bot']:
-  a['owner']=None
-  a['price']=1000+a['id']*a['id']//8
-W['players']={k:p for k,p in W['players'].items() if not p['bot']}
-def save():
- db.execute('INSERT OR REPLACE INTO world VALUES (1,?)',(json.dumps(W,ensure_ascii=False),));db.commit()
-def rates():
- r={k:0 for k in W['players']}
- for a in W['agents']:
-  if a['owner'] in r:r[a['owner']]+=a['income']
- return r
-def tick():
- now=time.time();last=min(now,W['last']);rs=rates()
- week=lambda t:int((t+259200)//604800)
- current=week(now)
- if 'race_week' not in W:W['race_week']=current
- if W['race_week']!=current:
-  old=W['race_week']
-  boundary=(old+1)*604800-259200
-  for k,r in rs.items():
-   p=W['players'][k];p['race_score']=p.get('race_score',0)+r*max(0,min(now,boundary)-last)/3600
-  winners=sorted((k for k in rs if W['players'][k].get('vk_id') and W['players'][k].get('race_score',0)>0),key=lambda k:(-W['players'][k]['race_score'],k))[:3]
-  for k,reward in zip(winners,[5000,3000,1000]):W['players'][k]['cash']+=reward
-  for p in W['players'].values():p['race_score']=0
-  W['race_week']=current
- start=current*604800-259200
- for k,r in rs.items():
-  p=W['players'][k];p['pending']=p.get('pending',0)+r*((now-last)+max(0,min(now,p.get('boost_until',0))-last))/3600
-  p['race_score']=p.get('race_score',0)+r*max(0,now-max(last,start))/3600
- W['last']=now
-# Economy v2: base payback 250–500 hours, fixed income after resale.
-def base_price(i):
- return 1000+i*i//8
-def agent_income(i):
- return max(1,base_price(i)//(250+i//2))
-if W.get('economy_version',0)<2:
- tick()
- for a in W['agents']:
-  a['income']=agent_income(a['id'])
- W['economy_version']=2
- save()
-# Expand the market without changing existing agents or holdings.
-if W.get('economy_version',0)<3:
- tick()
- for i in range(len(W['agents']),2000):
-  t=(i-500)/1499
-  income=65+int(435*t**1.5)
-  price=income*(500+int(220*t))
-  W['agents'].append(dict(id=i,name='Агент '+str(i+1),price=price,income=income,owner=None))
- W['economy_version']=3
- save()
-# Economy v4: irregular prices on a progressive income curve.
-if W.get('economy_version',0)<4:
- tick()
- anchors=[(1,247),(2,553),(5,1987),(10,5039),(25,19973),(50,74983),(100,249817),(200,1001387),(300,3990987),(400,15003819),(500,49987317)]
- def quote(income,i):
-  for (lo,p),(hi,q) in zip(anchors,anchors[1:]):
-   if income<=hi:
-    t=(income-lo)/(hi-lo)
-    raw=p*(q/p)**t
-    break
-  else:raw=anchors[-1][1]
-  return max(1,int(raw*(0.94+((i*7919)%1201)/10000)))
- for a in W['agents']:
-  i=a['id']
-  income=1+int(499*(i/1999)**2.4)
-  oldbase=(1000+i*i//8) if i<500 else (65+int(435*((i-500)/1499)**1.5))*(500+int(220*((i-500)/1499)))
-  premium=max(1,a['price']/oldbase)
-  a['income']=income
-  a['price']=max(1,int(quote(income,i)*premium))
- W['economy_version']=4
- save()
-# Add affordable inventory for new players without repricing existing holdings.
-if W.get('economy_version',0)<5:
- tick()
- for i in range(len(W['agents']),5000):
-  income=1+int(499*((i-2000)/2999)**4)
-  anchors=[(1,247),(2,553),(5,1987),(10,5039),(25,19973),(50,74983),(100,249817),(200,1001387),(300,3990987),(400,15003819),(500,49987317)]
-  for (lo,p),(hi,q) in zip(anchors,anchors[1:]):
-   if income<=hi:
-    price=int(p*(q/p)**((income-lo)/(hi-lo))*(0.94+((i*7919)%1201)/10000))
-    break
-  W['agents'].append(dict(id=i,name='Агент '+str(i+1),price=price,income=income,owner=None))
- W['economy_version']=5
- save()
-if W.get('economy_version',0)<6:
- for p in W['players'].values():p['limit']=1000+max(0,p.get('limit',100)-100)
- W['economy_version']=6
- save()
-if W.get('economy_version',0)<7:
- for p in W['players'].values():p['limit']=min(50000,((p.get('limit',1000)+999)//1000)*1000)
- W['economy_version']=7
- save()
-# Expand gradually to 100000 agents as existing inventory is acquired.
-def replenish():
- total=len(W['agents'])
- free=sum(a['owner'] is None for a in W['agents'])
- if free>=2500 or total>=100000:return
- anchors=[(1,247),(2,553),(5,1987),(10,5039),(25,19973),(50,74983),(100,249817),(200,1001387),(300,3990987),(400,15003819),(500,49987317)]
- for i in range(total,min(total+1000,100000)):
-  t=((i*7919)%10000)/9999
-  income=1+int(499*t**4)
-  for (lo,p),(hi,q) in zip(anchors,anchors[1:]):
-   if income<=hi:
-    price=int(p*(q/p)**((income-lo)/(hi-lo))*(0.94+((i*3571)%1201)/10000))
-    break
-  W['agents'].append(dict(id=i,name='Агент '+str(i+1),price=price,income=income,owner=None))
-def expansion_cost(p):
- n=p.get('limit',1000)//1000
- return 249873*n*n+137*n+19
-def offers():
- hour=int(time.time()//3600)
- rng=random.Random(hour+54946097)
- return set(rng.sample(range(len(W['agents'])),min(12,len(W['agents']))))
-def market_price(a):
- return max(1,a['price']*85//100) if a['owner'] is None and a['id'] in offers() else a['price']
-def buy(k,i):
- a=W['agents'][i];p=W['players'][k];cost=market_price(a)
- if a['owner'] is not None and max(a.get('protected_until',0),W['players'].get(a['owner'],{}).get('immunity_until',0))>time.time():return False
- if sum(a['owner']==k for a in W['agents'])>=p.get('limit',1000) or a['owner']==k or p['cash']<cost:return False
- p['cash']-=cost
- if a['owner'] in W['players']:
-  prev=W['players'][a['owner']]
-  prev['cash']+=a['price']*.7
-  prev['lost_count']=prev.get('lost_count',0)+1
-  prev['lost_compensation']=prev.get('lost_compensation',0)+a['price']*.7
- a['owner']=k;a['price']=(a['price']*12+9)//10
- a['protected_until']=int(time.time())+1800
- replenish()
- return True
-def contracts_for(p,day,income):
- if p.get('contract_day')!=day:
-  scale=max(1,min(10,int((income/100)**0.5)+1))
-  pool=[('buy','Приобрести агентов',5*scale,500*scale),('income','Увеличить доход покупками',5*scale,250*scale),('free','Нанять свободных агентов',3*scale,300*scale),('take','Перекупить чужих агентов',scale,500*scale)]
-  if income>=100:pool.append(('rare','Приобрести редких или лучших агентов',scale,1000*scale))
-  chosen=random.sample(pool,3)
-  p.update(contract_day=day,contracts=[dict(id=i,title=t,goal=g,reward=w,progress=0,claimed=False) for i,t,g,w in chosen])
- week=(day+3)//7
- if p.get('weekly_contract_week')!=week:
-  scale=max(1,min(10,int((income/100)**0.5)+1))
-  p.update(weekly_contract_week=week,weekly_contracts=[dict(id='week_'+i,title=t,goal=g*scale,reward=w*scale,progress=0,claimed=False) for i,t,g,w in [('buy','Приобрести агентов',30,2500),('income','Получить доход от новых агентов',40,2000),('free','Нанять свободных агентов',20,1500)]])
- return p['contracts']+p['weekly_contracts']
-def vk_identity(raw):
- if not isinstance(raw,str) or len(raw)>12000:return None
- pairs=parse_qsl(raw.lstrip('?'),keep_blank_values=True)
- if len(dict(pairs))!=len(pairs):return None
- p=dict(pairs)
- secret=os.environ.get('VK_APP_SECRET')
- if not secret or p.get('vk_app_id')!=os.environ.get('VK_APP_ID'):return None
- msg=urlencode(sorted((k,v) for k,v in pairs if k.startswith('vk_')))
- sig=base64.urlsafe_b64encode(hmac.new(secret.encode(),msg.encode(),hashlib.sha256).digest()).decode().rstrip('=')
- if not hmac.compare_digest(sig,p.get('sign','')):return None
- uid=p.get('vk_user_id','')
- if not uid.isascii() or not uid.isdigit() or int(uid)<=0:return None
- try:
-  if abs(time.time()-int(p['vk_ts']))>86400:return None
- except (KeyError,ValueError):return None
- return uid
-# Fixed product catalog; fulfillment must only follow verified VK payment.
-SHOP_PRODUCTS={}
-for amount,votes in [(1000,5),(5000,20),(15000,50),(40000,120),(100000,250),(250000,500)]:
- SHOP_PRODUCTS['cash_'+str(amount)]=dict(title=str(amount)+' игровых рублей',price=votes,kind='cash',amount=amount)
-for hours,votes in [(1,5),(6,20),(12,35),(24,60)]:
- SHOP_PRODUCTS['boost_'+str(hours)]=dict(title='Ускоритель ×2 на '+str(hours)+' ч',price=votes,kind='boost',seconds=hours*3600)
-for hours,votes in [(1,5),(6,25),(12,45),(24,80)]:
- SHOP_PRODUCTS['immunity_'+str(hours)]=dict(title='Иммунитет на '+str(hours)+' ч',price=votes,kind='immunity',seconds=hours*3600)
-SHOP_PRODUCTS['limit_1000']=dict(title='Расширение лимита на 1000',price=150,kind='limit',amount=1000)
-class H(BaseHTTPRequestHandler):
- def do_POST(self):
-  if self.path not in ('/api/state','/api/buy','/api/collect','/api/expand','/api/ack','/api/daily','/api/achievement','/api/contract','/api/promo','/api/admin','/api/expedition'):return self.send_error(404)
-  try:
-   n=int(self.headers.get('Content-Length',0))
-   if n>16384:return self.send_error(413)
-   data=json.loads(self.rfile.read(n) or b'{}')
-   with lock:
-    tick();k=data.get('token')
-    if data.get('vk_launch'):
-     uid=vk_identity(data['vk_launch'])
-     if not uid:return self.send_error(401)
-     k=next((x for x,p in W['players'].items() if p.get('vk_id')==uid),None)
-     if k is None:
-      if self.path!='/api/state':return self.send_error(401)
-      k=secrets.token_urlsafe(32)
-      W['players'][k]=dict(name='VK '+uid,cash=10000,bot=False,vk_id=uid)
-    elif isinstance(k,str) and W['players'].get(k,{}).get('vk_id'):
-     return self.send_error(401)
-    if not isinstance(k,str) or k not in W['players'] or W['players'][k]['bot']:
-     if self.path!='/api/state':return self.send_error(401)
-     k=secrets.token_urlsafe(32);W['players'][k]=dict(name='Игрок '+str(len(W['players'])+1),cash=10000,bot=False)
-    if data.get('vk_launch') and isinstance(data.get('profile'),dict):
-     info=data['profile']; p=W['players'][k]
-     name=info.get('name')
-     photo=info.get('photo')
-     if isinstance(name,str) and 1<=len(name.strip())<=100:
-      p['display_name']=name.strip()
-     if isinstance(photo,str) and len(photo)<=1024 and photo.startswith('https://'):
-      p['photo']=photo
-    ok=True
-    p=W['players'][k]
-    day=int(time.time()//86400)
-    if p.get('quest_day')!=day:p.update(quest_day=day,quest_buys=0,quest_claimed=False)
-    is_admin=bool(p.get('vk_id') and p['vk_id'] in os.environ.get('GOSPODSTVO_ADMIN_IDS','').split(','))
-    admin_result=None
-    if self.path=='/api/admin':
-     if not is_admin:return self.send_error(403)
-     action=data.get('action')
-     if action=='create_promo':
-      code=data.get('code','')
-      reward=data.get('reward');uses=data.get('uses');days=data.get('days')
-      if not isinstance(code,str) or not code.isascii() or not 3<=len(code)<=40 or not all(c.isalnum() or c in '-_' for c in code) or any(type(v)!=int for v in (reward,uses,days)) or not (1<=reward<=10000000 and 1<=uses<=100000 and 1<=days<=365):return self.send_error(400)
-      code=code.upper();promos=W.setdefault('promos',{})
-      if code in promos:return self.send_error(409)
-      promos[code]=dict(reward=reward,remaining=uses,expires=int(time.time())+days*86400)
-     elif action=='disable_promo':
-      code=data.get('code')
-      if not isinstance(code,str) or code not in W.get('promos',{}):return self.send_error(400)
-      W['promos'][code]['expires']=0
-     elif action=='grant':
-      uid=data.get('uid');kind=data.get('kind');amount=data.get('amount')
-      target=next((x for x in W['players'].values() if x.get('vk_id')==uid and isinstance(uid,str)),None)
-      if target is None or type(amount)!=int:return self.send_error(400)
-      if kind=='cash' and 1<=amount<=10000000:target['cash']+=amount
-      elif kind=='limit' and 1000<=amount<=49000 and amount%1000==0 and target.get('limit',1000)+amount<=50000:target['limit']=target.get('limit',1000)+amount
-      elif kind in ('boost','immunity') and 1<=amount<=168:
-       field=kind+'_until';target[field]=max(time.time(),target.get(field,0))+amount*3600
-      else:return self.send_error(400)
-      W.setdefault('admin_log',[]).append(dict(admin=p['vk_id'],target=uid,kind=kind,amount=amount,time=int(time.time())))
-     elif action not in ('list','search'):return self.send_error(400)
-     query=str(data.get('query',''))[:100].casefold()
-     admin_result=dict(log=W.get('admin_log',[])[-30:],promos=W.get('promos',{}),players=[dict(vk_id=x.get('vk_id'),name=x.get('display_name',x['name']),cash=x['cash'],limit=x.get('limit',1000)) for x in W['players'].values() if x.get('vk_id') and query and (query in x.get('display_name',x['name']).casefold() or query==x['vk_id'])][:50])
-    promo_message=''
-    if self.path=='/api/promo':
-     code=data.get('promo','')
-     code=code.strip().upper() if isinstance(code,str) else ''
-     item=W.get('promos',{}).get(code)
-     used=p.setdefault('used_promos',[])
-     ok=False
-     if not item or item.get('expires',0)<=time.time():promo_message='Промокод недействителен'
-     elif code in used:promo_message='Вы уже активировали этот промокод'
-     elif item.get('remaining',0)<=0:promo_message='Лимит активаций исчерпан'
-     else:
-      p['cash']+=item['reward'];item['remaining']-=1;used.append(code);ok=True
-      promo_message='Получено '+str(item['reward'])+' ₽'
-    contracts=contracts_for(p,day,rates()[k])
-    if self.path=='/api/contract':
-     c=next((c for c in contracts if c['id']==data.get('contract') and not c['claimed'] and c['progress']>=c['goal']),None)
-     ok=c is not None
-     if ok:p['cash']+=c['reward'];c['claimed']=True
-    if self.path=='/api/daily':
-     ok=p.get('quest_buys',0)>=3 and not p.get('quest_claimed',False)
-     if ok:p['cash']+=500;p['quest_claimed']=True
-    if self.path=='/api/buy':
-     i=data.get('id')
-     if type(i)!=int or not 0<=i<len(W['agents']):return self.send_error(400)
-     old_owner=W['agents'][i]['owner'];income=W['agents'][i]['income']
-     ok=buy(k,i)
-     if ok:
-      p['quest_buys']+=1
-      increments=dict(buy=1,income=income,free=int(old_owner is None),take=int(old_owner is not None),rare=int(income>=20))
-      for c in contracts:c['progress']=min(c['goal'],c['progress']+increments[c['id'].removeprefix('week_')])
-    p=W['players'][k]
-    expedition_message=''
-    if self.path=='/api/expedition':
-     action=data.get('expedition_action')
-     active=p.get('expedition')
-     if action=='start':
-      mode=data.get('expedition_mode')
-      missions={'scout':(900,0.25,'Разведка'),'supply':(3600,0.9,'Снабжение'),'operation':(14400,3.2,'Дальняя операция')}
-      if active and not active.get('claimed'):
-       ok=False;expedition_message='Экспедиция уже выполняется'
-      elif mode not in missions or rates().get(k,0)<=0:
-       ok=False;expedition_message='Нужны действующие агенты для экспедиции'
-      else:
-       duration,multiplier,title=missions[mode]
-       reward=max(10,int(rates()[k]*multiplier))
-       p['expedition']=dict(mode=mode,title=title,started=int(time.time()),ends=int(time.time())+duration,reward=reward,claimed=False)
-       ok=True;expedition_message='Экспедиция началась'
-     elif action=='claim':
-      active=p.get('expedition')
-      if active and not active.get('claimed') and active.get('ends',0)<=time.time():
-       p['cash']+=int(active.get('reward',0));active['claimed']=True;ok=True;expedition_message='Награда за экспедицию получена'
-      else:
-       ok=False;expedition_message='Экспедиция ещё не завершена'
-     else:
-      ok=False;expedition_message='Неизвестное действие'
-    if self.path=='/api/ack':
-     p['lost_count']=0;p['lost_compensation']=0
-    if self.path=='/api/collect':
-     p['cash']+=p.get('pending',0);p['pending']=0
-    if self.path=='/api/expand':
-     cost=expansion_cost(p)
-     ok=p['cash']>=cost and p.get('limit',1000)<50000
-     if ok:p['cash']-=cost;p['limit']=min(50000,p.get('limit',1000)+1000)
-    r=rates();p=W['players'][k];rank=sorted((x for x in W['players'] if x==k or W['players'][x].get('vk_id') or r[x]>0),key=lambda x:r[x],reverse=True)
-    counts={}
-    for a in W['agents']:
-     owner=a['owner']
-     if owner is not None:counts[owner]=counts.get(owner,0)+1
-    milestones=[('agents10','Приобрести 10 агентов',10,500,'count'),('agents50','Владеть 50 агентами',50,2000,'count'),('agents100','Владеть 100 агентами',100,5000,'count'),('income100','Доход 100 ₽/час',100,2500,'income'),('income500','Доход 500 ₽/час',500,10000,'income'),('income1000','Доход 1 000 ₽/час',1000,20000,'income')]
-    milestones.extend(('influence'+str(l),'Влияние: уровень '+str(l),[0,5,20,45,80,125,180,245,320,405,500,605,720,845,980,1125,1280,1445,1620,1805,2000,2205,2420,2645,2880,3125,3380,3645,3920,4205,4445,5165,6360,8035,10190,12825,15940,19530,23605,28155,33185,38690,44680,51145,58090,65515,73415,81800,90660,100000][l-1],250*l,'income') for l in [5,10,15,20,25,30,35,40,45,50])
-    claimed=p.setdefault('achievements',[])
-    achievements=[dict(id=i,title=t,goal=g,reward=w,progress=counts.get(k,0) if m=='count' else r[k],claimed=i in claimed) for i,t,g,w,m in milestones]
-    if self.path=='/api/achievement':
-     a=next((a for a in achievements if a['id']==data.get('achievement')),None)
-     ok=bool(a and not a['claimed'] and a['progress']>=a['goal'])
-     if ok:p['cash']+=a['reward'];claimed.append(a['id']);a['claimed']=True
-    featured=offers()
-    out=dict(token=k,ok=ok,is_admin=is_admin,admin_result=admin_result,promo_message=promo_message,expedition_message=expedition_message,expedition=p.get('expedition'),contracts=contracts,contract_end=(day+1)*86400,weekly_contract_end=(((day+3)//7+1)*7-3)*86400,shop_products=SHOP_PRODUCTS,shop_checkout_enabled=False,boost_until=p.get('boost_until',0),immunity_until=p.get('immunity_until',0),effective_income=r[k]*(2 if p.get('boost_until',0)>time.time() else 1),race_end=(W['race_week']+1)*604800-259200,achievements=achievements,quest_buys=p.get('quest_buys',0),quest_claimed=p.get('quest_claimed',False),cash=p['cash'],pending=p.get('pending',0),lost_count=p.get('lost_count',0),lost_compensation=p.get('lost_compensation',0),limit=p.get('limit',1000),expand_cost=expansion_cost(p),income=r[k],name=p['name'],display_name=p.get('display_name',p['name']),photo=p.get('photo',''),rank=rank.index(k)+1,agents=[dict(id=a['id'],name=a['name'],price=max(1,a['price']*85//100) if a['owner'] is None and a['id'] in featured else a['price'],offer=a['owner'] is None and a['id'] in featured,protected_until=max(a.get('protected_until',0),W['players'].get(a['owner'],{}).get('immunity_until',0)),income=a['income'],mine=a['owner']==k,owner=W['players'][a['owner']]['name']+(' · ИИ' if W['players'][a['owner']]['bot'] else '') if a['owner'] in W['players'] else 'Свободен') for a in W['agents']],ranking=[dict(race_score=W['players'][x].get('race_score',0),name=W['players'][x]['name'],display_name=W['players'][x].get('display_name',W['players'][x]['name']),photo=W['players'][x].get('photo',''),capital=W['players'][x]['cash'],count=counts.get(x,0),bot=W['players'][x]['bot'],income=r[x],mine=x==k) for x in rank])
-    market_tag=hashlib.sha256(json.dumps(out['agents'],ensure_ascii=False,separators=(',',':')).encode()).hexdigest()
-    out['market_tag']=market_tag
-    if data.get('market_tag')==market_tag:out.pop('agents')
-    save()
-   body=json.dumps(out,ensure_ascii=False).encode();self.send_response(200);self.send_header('Content-Type','application/json; charset=utf-8');self.send_header('Cache-Control','no-store');self.send_header('Content-Length',str(len(body)));self.end_headers();self.wfile.write(body)
-  except (ValueError,TypeError,KeyError):self.send_error(400)
-if __name__=='__main__':
- save()
- ThreadingHTTPServer(('127.0.0.1',int(os.environ.get('GOSPODSTVO_PORT','18196'))),H).serve_forever()
+from pathlib import Path
+from urllib.parse import parse_qsl, urlencode, urlsplit
+
+ROOT = Path(__file__).resolve().parent
+DB = Path(os.environ.get("BLOGGER_DB", "/var/lib/gospodstvo/blogger.db"))
+DEMO = os.environ.get("BLOGGER_DEMO") == "1"
+APP_ID = os.environ.get("VK_APP_ID", "54946097")
+SECRET = os.environ.get("VK_APP_SECRET", "")
+GENRES = [
+    dict(id="games", name="Игры", icon="🎮", color="#8954ed", titles=["Победа на последней секунде", "Проверяю странный игровой лайфхак", "Мой самый эпичный момент"]),
+    dict(id="life", name="Лайфстайл", icon="☀️", color="#ed9854", titles=["Один день из моей жизни", "Вещи, которые изменили мой день", "Мой новый челлендж"]),
+    dict(id="humor", name="Юмор", icon="😂", color="#e66e91", titles=["Когда всё пошло не по плану", "Узнаёшь себя?", "Самая неловкая история"]),
+    dict(id="tech", name="Технологии", icon="⚡", color="#379dc5", titles=["Проверяю необычный гаджет", "Три полезных приложения", "Техника, которая удивляет"]),
+    dict(id="sport", name="Спорт", icon="⚽", color="#39a77f", titles=["Повторяю легендарный финт", "Мой личный рекорд", "Тренировка за 30 секунд"]),
+    dict(id="food", name="Еда", icon="🍜", color="#d85e51", titles=["Готовлю за пять минут", "Проверяю популярный рецепт", "Дегустация вслепую"]),
+]
+FORMATS = [
+    dict(id="short", name="Короткий ролик", energy=10, factor=1.0, duration=3600),
+    dict(id="video", name="Большое видео", energy=25, factor=3.1, duration=21600),
+    dict(id="live", name="Прямой эфир", energy=40, factor=5.8, duration=28800),
+]
+GEAR = [
+    dict(id="phone", name="Смартфон", icon="📱", price=0, factor=1.0, desc="Твой первый инструмент"),
+    dict(id="mic", name="Микрофон", icon="🎙️", price=350, factor=1.35, desc="Чистый звук"),
+    dict(id="light", name="Студийный свет", icon="💡", price=1800, factor=1.85, desc="Профессиональная картинка"),
+    dict(id="camera", name="Камера 4K", icon="📷", price=8500, factor=2.7, desc="Высокое качество видео"),
+    dict(id="setup", name="Монтажная студия", icon="🖥️", price=42000, factor=4.1, desc="Монтаж без ограничений"),
+    dict(id="studio", name="Собственная студия", icon="🎬", price=180000, factor=6.5, desc="Контент нового уровня"),
+    dict(id="team", name="Продакшн-команда", icon="🏆", price=950000, factor=10.0, desc="Масштаб большого канала"),
+]
+STAGES = [(0,"Новичок"),(1000,"Микроблогер"),(10000,"Перспективный автор"),(100000,"Звезда интернета"),(1000000,"Миллионник"),(10000000,"Суперзвезда"),(100000000,"Легенда")]
+ADS = [
+    dict(id="starter", name="Локальный бренд", followers=100, reward=300),
+    dict(id="brand", name="Рекламная интеграция", followers=1000, reward=2200),
+    dict(id="partner", name="Крупный партнёр", followers=10000, reward=14000),
+    dict(id="premium", name="Амбассадор бренда", followers=100000, reward=100000),
+    dict(id="global", name="Мировой бренд", followers=1000000, reward=750000),
+]
+COMMENTS = ["Жду следующий ролик!", "Это заслуживает больше просмотров", "Уже подписался!", "Вот это контент!", "Наконец-то нашёл интересный канал", "Продолжай в том же духе!"]
+ENERGY_PERIOD = 30
+MAX_POSTS = 60
+
+def connect():
+    DB.parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(DB, timeout=10)
+    conn.row_factory = sqlite3.Row
+    return conn
+
+def init_db():
+    with connect() as db:
+        db.execute("PRAGMA journal_mode=WAL")
+        db.execute("CREATE TABLE IF NOT EXISTS creators (uid TEXT PRIMARY KEY, data TEXT NOT NULL, subscribers INTEGER NOT NULL DEFAULT 0)")
+        db.execute("CREATE INDEX IF NOT EXISTS creators_rank ON creators(subscribers DESC)")
+        db.execute("""CREATE TABLE IF NOT EXISTS collabs (id TEXT PRIMARY KEY, sender TEXT NOT NULL, receiver TEXT NOT NULL, created INTEGER NOT NULL, status TEXT NOT NULL)""")
+        db.execute("CREATE INDEX IF NOT EXISTS collabs_receiver ON collabs(receiver, status)")
+        db.execute("CREATE INDEX IF NOT EXISTS collabs_sender ON collabs(sender, created)")
+
+def vk_identity(raw, now=None):
+    if not SECRET or not isinstance(raw, str) or len(raw)>12000:
+        return None
+    try:
+        pairs = parse_qsl(raw.lstrip("?"), keep_blank_values=True, max_num_fields=100)
+        fields = dict(pairs)
+        if len(pairs) != len(fields) or fields.get("vk_app_id") != APP_ID:
+            return None
+        msg = urlencode(sorted((k,v) for k,v in pairs if k.startswith("vk_")))
+        expected = base64.urlsafe_b64encode(hmac.new(SECRET.encode(), msg.encode(), hashlib.sha256).digest()).decode().rstrip("=")
+        if not hmac.compare_digest(expected, fields.get("sign","")):
+            return None
+        uid = fields.get("vk_user_id","")
+        if not re.fullmatch(r"[1-9][0-9]{0,18}", uid):
+            return None
+        if abs((time.time() if now is None else now)-int(fields["vk_ts"])) > 86400:
+            return None
+        return "vk:"+uid
+    except (ValueError, KeyError, TypeError):
+        return None
+
+def identity(data):
+    raw = data.get("launch","")
+    if raw:
+        return vk_identity(raw)
+    token = data.get("demo","")
+    if DEMO and isinstance(token,str) and re.fullmatch(r"[a-f0-9-]{36}",token):
+        return "demo:"+token
+    return None
+
+def new_player(uid, now):
+    return dict(name="Мой канал", cash=500, subs=0, views=0, likes=0, comments=0, revenue=0, count=0,
+                energy=100, energy_at=now, gear=0, posts=[], last_publish=0, daily_day=-1, daily_count=0,
+                daily_claimed=False, ad_day=-1, ads=[], boost=0, joined=now)
+
+def load_player(db, uid, now):
+    row = db.execute("SELECT data FROM creators WHERE uid=?", (uid,)).fetchone()
+    return json.loads(row["data"]) if row else new_player(uid,now)
+
+def save_player(db, uid, p):
+    db.execute("INSERT INTO creators(uid,data,subscribers) VALUES (?,?,?) ON CONFLICT(uid) DO UPDATE SET data=excluded.data,subscribers=excluded.subscribers",
+               (uid,json.dumps(p,ensure_ascii=False,separators=(",",":")),p["subs"]))
+
+def trend(now):
+    rng = random.Random(int(now//86400)+54946097)
+    return rng.sample([g["id"] for g in GENRES],2)
+
+def refresh(p, now):
+    day=int(now//86400)
+    if p["daily_day"] != day:
+        p.update(daily_day=day,daily_count=0,daily_claimed=False)
+    if p["ad_day"] != day:
+        p.update(ad_day=day,ads=[])
+    if p["energy"] >= 100:
+        p["energy_at"]=now
+    else:
+        gained=max(0,int((now-p["energy_at"])//ENERGY_PERIOD))
+        p["energy"]=min(100,p["energy"]+gained)
+        p["energy_at"]=now if p["energy"]==100 else p["energy_at"]+gained*ENERGY_PERIOD
+    for v in p["posts"]:
+        elapsed=max(0,now-v["at"])
+        progress=min(1,elapsed/v["duration"])
+        # Early views arrive immediately; the remainder trickles in while offline.
+        views=int(v["target"]*(0.15+0.85*progress**0.72))
+        for key,new in [("views",views),("subs",int(views*v["conversion"])),("likes",int(views*0.075)),
+                        ("comments",int(views*0.009)),("revenue",int(views*0.16))]:
+            delta=max(0,new-v[key])
+            v[key]+=delta
+            p[key]+=delta
+            if key=="revenue":p["cash"]+=delta
+
+def lookup(items, key):
+    return next((x for x in items if x["id"]==key),None)
+
+class GameError(Exception): pass
+
+def action(db,uid,p,data,now):
+    cmd=data.get("action","state")
+    day=int(now//86400)
+    if cmd=="state": return ""
+    if cmd=="publish":
+        g=lookup(GENRES,data.get("genre"))
+        f=lookup(FORMATS,data.get("format"))
+        if not g or not f: raise GameError("Выбери жанр и формат.")
+        if p["energy"]<f["energy"]: raise GameError("Недостаточно энергии.")
+        if now-p["last_publish"]<8: raise GameError("Следующий ролик можно выпустить через несколько секунд.")
+        if len(p["posts"])>=MAX_POSTS:
+            if now-p["posts"][-1]["at"]<p["posts"][-1]["duration"]:
+                raise GameError("Студия занята. Дождись завершения старых публикаций.")
+            p["posts"].pop()
+        rng=random.SystemRandom()
+        virality=rng.choices([1,2.4,8],[88,10,2])[0]
+        trending=g["id"] in trend(now)
+        boost=p["boost"]>0
+        target=int(min(250_000_000,(120+p["subs"]*0.28)*GEAR[p["gear"]]["factor"]*f["factor"]*(1.75 if trending else 1)*(1.5 if boost else 1)*rng.uniform(.8,1.35)*virality))
+        v=dict(id=uuid.uuid4().hex[:12],genre=g["id"],format=f["id"],title=rng.choice(g["titles"]),at=now,duration=f["duration"],
+               target=max(30,target),conversion=rng.uniform(.035,.07),views=0,subs=0,likes=0,comments=0,revenue=0,viral=virality>1,trending=trending)
+        p["posts"].insert(0,v)
+        if p["energy"]==100:p["energy_at"]=now
+        p["energy"]-=f["energy"]
+        p["last_publish"]=now
+        p["count"]+=1
+        p["daily_count"]+=1
+        if boost:p["boost"]-=1
+        refresh(p,now)
+        return "Ролик опубликован!" if virality==1 else "Ролик начинает залетать! 🔥"
+    if cmd=="buy":
+        i=p["gear"]+1
+        if i>=len(GEAR) or data.get("item")!=GEAR[i]["id"]:raise GameError("Сначала купи предыдущее улучшение.")
+        if p["cash"]<GEAR[i]["price"]:raise GameError("Не хватает денег.")
+        p["cash"]-=GEAR[i]["price"]
+        p["gear"]=i
+        return "Оборудование улучшено."
+    if cmd=="daily":
+        if p["daily_count"]<3 or p["daily_claimed"]:raise GameError("Задание ещё не выполнено или награда уже получена.")
+        p["cash"]+=400
+        p["daily_claimed"]=True
+        return "Награда получена: 400 ₽"
+    if cmd=="ad":
+        ad=lookup(ADS,data.get("item"))
+        if not ad or p["subs"]<ad["followers"] or ad["id"] in p["ads"]:raise GameError("Контракт недоступен.")
+        p["ads"].append(ad["id"])
+        p["cash"]+=ad["reward"]
+        p["revenue"]+=ad["reward"]
+        return "Рекламный контракт выполнен!"
+    if cmd=="rename":
+        name=data.get("name")
+        if not isinstance(name,str) or not 2<=len(name.strip())<=24 or any(ord(c)<32 or ord(c)==127 for c in name):
+            raise GameError("Название должно содержать от 2 до 24 символов.")
+        p["name"]=name.strip()
+        return "Название канала обновлено."
+    if cmd=="invite":
+        target=data.get("target")
+        if not isinstance(target,str) or target==uid or target.split(":")[0]!=uid.split(":")[0]:
+            raise GameError("Нельзя отправить такое приглашение.")
+        row=db.execute("SELECT data FROM creators WHERE uid=?",(target,)).fetchone()
+        if not row or p["subs"]<100 or row_subs(row)<100:raise GameError("Коллаборации открываются со 100 подписчиков у обоих.")
+        if db.execute("SELECT 1 FROM collabs WHERE sender=? AND created>=?",(uid,day*86400)).fetchone():
+            raise GameError("Можно отправить одно приглашение в сутки.")
+        if db.execute("SELECT 1 FROM collabs WHERE status='pending' AND ((sender=? AND receiver=?) OR (sender=? AND receiver=?)) AND created>?",(uid,target,target,uid,now-86400)).fetchone():
+            raise GameError("Приглашение уже существует.")
+        db.execute("INSERT INTO collabs VALUES(?,?,?,?,?)",(uuid.uuid4().hex,uid,target,int(now),"pending"))
+        return "Приглашение отправлено."
+    if cmd in ("accept","decline"):
+        r=db.execute("SELECT * FROM collabs WHERE id=? AND receiver=? AND status='pending' AND created>?",(str(data.get("item","")),uid,now-86400)).fetchone()
+        if not r:raise GameError("Приглашение уже недоступно.")
+        db.execute("UPDATE collabs SET status=? WHERE id=?",("accepted" if cmd=="accept" else "declined",r["id"]))
+        if cmd=="accept":
+            other=load_player(db,r["sender"],now)
+            refresh(other,now)
+            other["boost"]+=1
+            p["boost"]+=1
+            save_player(db,r["sender"],other)
+            return "Коллаборация! Следующее видео получит ×1,5 просмотров."
+        return "Приглашение отклонено."
+    raise GameError("Неизвестное действие.")
+
+def row_subs(row):
+    return json.loads(row["data"])["subs"]
+
+def public_state(db,uid,p,now,message=""):
+    # Demo accounts cannot enter the VK leaderboard.
+    scope=uid.split(":")[0]+":%"
+    rank_rows=db.execute("SELECT uid,data,subscribers FROM creators WHERE uid LIKE ? ORDER BY subscribers DESC, uid ASC LIMIT 50",(scope,)).fetchall()
+    rank=[]
+    for i,r in enumerate(rank_rows,1):
+        q=json.loads(r["data"])
+        rank.append(dict(id=r["uid"],name=q["name"],subs=r["subscribers"],mine=r["uid"]==uid,place=i))
+    position=db.execute("SELECT COUNT(*) FROM creators WHERE uid LIKE ? AND (subscribers>? OR (subscribers=? AND uid<?))",(scope,p["subs"],p["subs"],uid)).fetchone()[0]+1
+    incoming=[]
+    for r in db.execute("SELECT c.id,u.data FROM collabs c JOIN creators u ON u.uid=c.sender WHERE c.receiver=? AND c.status='pending' AND c.created>? ORDER BY c.created DESC LIMIT 50",(uid,now-86400)):
+        incoming.append(dict(id=r["id"],name=json.loads(r["data"])["name"]))
+    safe=dict(p)
+    safe["posts"]=[{k:v for k,v in item.items() if k not in ("target","conversion")} for item in p["posts"]]
+    return dict(player=safe,genres=GENRES,formats=FORMATS,gear=GEAR,stages=STAGES,ads=ADS,
+                trends=trend(now),ranking=rank,place=position,incoming=incoming,now=now,energy_period=ENERGY_PERIOD,
+                day_end=(int(now//86400)+1)*86400,message=message,demo=uid.startswith("demo:"),comments=COMMENTS)
+
+class Handler(BaseHTTPRequestHandler):
+    def log_message(self, fmt,*args):
+        # Do not log launch parameters or authentication data.
+        if args and isinstance(args[0],str):args=(args[0].split("?")[0],*args[1:])
+        super().log_message(fmt,*args)
+    def reply(self,status,body,mime="application/json; charset=utf-8"):
+        if not isinstance(body,bytes):body=json.dumps(body,ensure_ascii=False).encode()
+        self.send_response(status)
+        self.send_header("Content-Type",mime)
+        self.send_header("Cache-Control","no-store")
+        self.send_header("X-Content-Type-Options","nosniff")
+        self.send_header("Content-Length",str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+    def do_GET(self):
+        path=urlsplit(self.path).path
+        if path in ("/","/index.html"):
+            self.reply(200,(ROOT/"index.html").read_bytes(),"text/html; charset=utf-8")
+        elif path=="/health":
+            self.reply(200,{"ok":True,"game":"blogger"})
+        else:self.reply(404,{"error":"Не найдено"})
+    def do_POST(self):
+        if urlsplit(self.path).path!="/api/blogger":
+            self.reply(404,{"error":"Не найдено"});return
+        try:
+            n=int(self.headers.get("Content-Length","0"))
+            if not 0<n<=20000:raise ValueError()
+            data=json.loads(self.rfile.read(n))
+            if not isinstance(data,dict):raise ValueError()
+        except (ValueError,UnicodeDecodeError):
+            self.reply(400,{"error":"Неверный запрос"});return
+        uid=identity(data)
+        if not uid:
+            self.reply(401,{"error":"Открой игру через ВКонтакте. Если она уже открыта — перезапусти приложение."});return
+        now=time.time()
+        try:
+            with connect() as db:
+                db.execute("BEGIN IMMEDIATE")
+                p=load_player(db,uid,now)
+                refresh(p,now)
+                try:
+                    msg=action(db,uid,p,data,now)
+                except GameError as e:
+                    # Roll back all changes on rejected actions, including side effects.
+                    db.rollback()
+                    self.reply(409,{"error":str(e)});return
+                save_player(db,uid,p)
+                result=public_state(db,uid,p,now,msg)
+            self.reply(200,result)
+        except (sqlite3.Error,OSError):
+            self.reply(503,{"error":"Сервер временно занят. Попробуй ещё раз."})
+if __name__=="__main__":
+    if not DEMO and not SECRET:raise SystemExit("Set VK_APP_SECRET before starting the game.")
+    init_db()
+    ThreadingHTTPServer(("127.0.0.1",int(os.environ.get("BLOGGER_PORT",os.environ.get("GOSPODSTVO_PORT","18196")))),Handler).serve_forever()

@@ -1,0 +1,121 @@
+import base64
+import hashlib
+import hmac
+import os
+import tempfile
+import time
+import unittest
+from pathlib import Path
+from urllib.parse import urlencode
+
+import server as s
+
+class GameTest(unittest.TestCase):
+    def setUp(self):
+        self.temp=tempfile.TemporaryDirectory()
+        self.old_db=s.DB
+        s.DB=Path(self.temp.name)/"test.db"
+        s.init_db()
+        self.db=s.connect()
+        self.now=1_800_000_000
+        self.uid="vk:100"
+        self.p=s.new_player(self.uid,self.now)
+        s.refresh(self.p,self.now)
+        s.save_player(self.db,self.uid,self.p)
+
+    def tearDown(self):
+        self.db.close()
+        s.DB=self.old_db
+        self.temp.cleanup()
+
+    def act(self,action,**kw):
+        return s.action(self.db,self.uid,self.p,dict(action=action,**kw),self.now)
+
+    def test_signed_launch(self):
+        old=s.SECRET
+        s.SECRET="test-only-secret"
+        try:
+            fields={"vk_app_id":s.APP_ID,"vk_user_id":"123","vk_ts":str(self.now),"vk_platform":"mobile_web"}
+            sig=base64.urlsafe_b64encode(hmac.new(s.SECRET.encode(),urlencode(sorted(fields.items())).encode(),hashlib.sha256).digest()).decode().rstrip("=")
+            raw=urlencode(dict(fields,sign=sig))
+            self.assertEqual(s.vk_identity(raw,self.now),"vk:123")
+            self.assertIsNone(s.vk_identity(raw.replace("123","124"),self.now))
+            self.assertIsNone(s.vk_identity(raw+"&vk_user_id=123",self.now))
+            self.assertIsNone(s.vk_identity(raw,self.now+86401))
+        finally:s.SECRET=old
+
+    def test_publish_income_refresh_and_persistence(self):
+        self.act("publish",genre="games",format="short")
+        self.assertEqual(self.p["energy"],90)
+        self.assertEqual(self.p["count"],1)
+        self.assertGreater(self.p["views"],0)
+        first_views=self.p["views"]
+        first_cash=self.p["cash"]
+        s.refresh(self.p,self.now+3600)
+        self.assertGreater(self.p["views"],first_views)
+        self.assertGreater(self.p["cash"],first_cash)
+        self.assertEqual(self.p["energy"],100)
+        earned=self.p["cash"]
+        s.refresh(self.p,self.now+3601)
+        self.assertEqual(self.p["cash"],earned)
+        s.save_player(self.db,self.uid,self.p)
+        self.db.commit()
+        self.assertEqual(s.load_player(self.db,self.uid,self.now)["cash"],earned)
+
+    def test_purchase_rejected_and_sequential(self):
+        with self.assertRaises(s.GameError):self.act("buy",item="camera")
+        self.assertEqual(self.p["cash"],500)
+        self.act("buy",item="mic")
+        self.assertEqual(self.p["cash"],150)
+        with self.assertRaises(s.GameError):self.act("buy",item="light")
+        self.assertEqual(self.p["gear"],1)
+
+    def test_energy_and_cooldown(self):
+        self.act("publish",genre="food",format="live")
+        with self.assertRaises(s.GameError):self.act("publish",genre="food",format="live")
+        self.now+=9
+        self.act("publish",genre="food",format="live")
+        self.now+=9
+        with self.assertRaises(s.GameError):self.act("publish",genre="food",format="live")
+        self.assertEqual(self.p["energy"],20)
+
+    def test_rewards_only_once(self):
+        self.p["daily_count"]=3
+        self.act("daily")
+        with self.assertRaises(s.GameError):self.act("daily")
+        self.p["subs"]=100
+        self.act("ad",item="starter")
+        with self.assertRaises(s.GameError):self.act("ad",item="starter")
+        self.assertEqual(self.p["cash"],1200)
+        s.refresh(self.p,self.now+86400)
+        self.assertFalse(self.p["daily_claimed"])
+        self.assertEqual(self.p["ads"],[])
+
+    def test_collab_requires_acceptance(self):
+        other=s.new_player("vk:200",self.now)
+        self.p["subs"]=100
+        other["subs"]=100
+        s.save_player(self.db,"vk:200",other)
+        s.save_player(self.db,self.uid,self.p)
+        self.act("invite",target="vk:200")
+        self.assertEqual(self.p["boost"],0)
+        invitation=self.db.execute("SELECT id FROM collabs").fetchone()[0]
+        with self.assertRaises(s.GameError):self.act("accept",item=invitation)
+        s.action(self.db,"vk:200",other,dict(action="accept",item=invitation),self.now)
+        self.assertEqual(other["boost"],1)
+        self.assertEqual(s.load_player(self.db,self.uid,self.now)["boost"],1)
+        with self.assertRaises(s.GameError):s.action(self.db,"vk:200",other,dict(action="accept",item=invitation),self.now)
+
+    def test_private_post_targets_and_demo_separation(self):
+        self.act("publish",genre="life",format="short")
+        demo=s.new_player("demo:abc",self.now)
+        demo["subs"]=9999
+        s.save_player(self.db,"demo:abc",demo)
+        s.save_player(self.db,self.uid,self.p)
+        state=s.public_state(self.db,self.uid,self.p,self.now)
+        self.assertNotIn("target",state["player"]["posts"][0])
+        self.assertNotIn("conversion",state["player"]["posts"][0])
+        self.assertEqual(len(state["ranking"]),1)
+        self.assertIsNone(s.identity({"demo":"not-a-valid-token"}))
+
+if __name__=="__main__":unittest.main()
