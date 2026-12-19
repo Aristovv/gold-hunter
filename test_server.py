@@ -118,6 +118,36 @@ class GameTest(unittest.TestCase):
         self.assertEqual(len(state["ranking"]),1)
         self.assertIsNone(s.identity({"demo":"not-a-valid-token"}))
 
+    def test_vk_profile_sync_and_rank(self):
+        photo="https://sun9-12.userapi.com/avatar.jpg?x=1&y=2"
+        s.sync_vk_profile(self.uid,self.p,dict(id=100,first_name=" Иван ",last_name="Иванов",photo_200=photo))
+        self.assertEqual(self.p["vk_profile"]["first_name"],"Иван")
+        self.assertEqual(self.p["vk_profile"]["photo_200"],photo)
+        s.save_player(self.db,self.uid,self.p)
+        other=s.new_player("vk:200",self.now)
+        s.save_player(self.db,"vk:200",other)
+        state=s.public_state(self.db,"vk:200",other,self.now)
+        row=next(x for x in state["ranking"] if x["id"]==self.uid)
+        self.assertEqual(row["vk_profile"]["last_name"],"Иванов")
+        self.assertEqual(row["name"],"Мой канал")
+        self.assertIsNone(next(x for x in state["ranking"] if x["id"]=="vk:200")["vk_profile"])
+        s.sync_vk_profile(self.uid,self.p,dict(id=200,first_name="Подмена",last_name="Имени",photo_200=photo))
+        self.assertEqual(self.p["vk_profile"]["first_name"],"Иван")
+        s.sync_vk_profile(self.uid,self.p,None)
+        self.assertEqual(self.p["vk_profile"]["first_name"],"Иван")
+        s.sync_vk_profile(self.uid,self.p,dict(id=100,first_name="Новое",last_name="Имя",photo_100=photo))
+        self.assertEqual(self.p["vk_profile"]["first_name"],"Новое")
+        self.assertEqual(self.p["vk_profile"]["photo_200"],photo)
+
+    def test_vk_profile_rejects_untrusted_urls_and_demo(self):
+        for url in ("javascript:alert(1)","http://userapi.com/a","https://userapi.com.evil.test/a","https://userapi.com@evil.test/a","https://evil.test@userapi.com/a","https://userapi.com:9090/a","https://userapi.com/\\evil.test","https://userapi.com/a\n"):
+            self.assertEqual(s.safe_avatar_url(url),"",url)
+        raw=dict(id=100,first_name="A",last_name="B",photo_200="https://evil.test/p",photo_100="https://sun1-1.vkuserphoto.ru/p")
+        self.assertEqual(s.vk_profile(self.uid,raw)["photo_200"],raw["photo_100"])
+        self.assertIsNone(s.vk_profile("demo:abc",raw))
+        self.assertIsNone(s.vk_profile("vk:200",raw))
+        self.assertIsNone(s.vk_profile(self.uid,dict(id=100,first_name="",last_name="X")))
+
     def test_v2_login_streak_milestone_and_promotion(self):
         self.act("login")
         self.assertEqual(self.p["cash"],650)

@@ -77,6 +77,19 @@ header{display:flex;align-items:center;justify-content:space-between;margin-bott
 .status{max-width:118px;white-space:normal;text-align:center;line-height:1.25}
 @media(min-width:650px){.status{max-width:170px}.modal.compose-modal{border-radius:24px}}
 @media(max-width:350px){.event-art{width:62px;height:55px}.event-card-inner{padding:10px;gap:8px}.event-card .secondary{padding:8px 9px}.compose-scroll{padding:9px 12px}.compose-head,.compose-footer{padding-left:12px;padding-right:12px}}
+/* VK leaderboard identity and profile link */
+.rank-row{display:grid;grid-template-columns:26px minmax(0,1fr) auto;gap:10px;align-items:center}
+.rank-identity{display:flex;align-items:center;gap:9px;min-width:0;color:inherit;text-decoration:none}
+a.rank-identity:focus-visible{outline:2px solid #b69cff;outline-offset:4px;border-radius:12px}
+a.rank-identity:hover .rank-name{color:#c8b3ff}
+.rank-identity .avatar{position:relative;overflow:hidden;border-radius:50%;box-shadow:none}
+.rank-photo{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;border-radius:inherit}
+.rank-photo[hidden]{display:none}
+.rank-name{overflow-wrap:anywhere;line-height:1.24}
+.rank-channel{font-size:11px;line-height:1.3;overflow-wrap:anywhere;margin-top:3px}
+.rank-external{font-size:11px;color:#b9a2ff;white-space:nowrap;margin-left:4px}
+.rank-row .rank-invite{grid-column:2/-1;justify-self:end;padding:7px 10px}
+@media(max-width:350px){.rank-row{gap:5px;grid-template-columns:20px minmax(0,1fr) auto}.rank-identity{gap:6px}.rank-row .avatar{width:32px;height:32px;flex-basis:32px}}
 </style>
 </head>
 <body>
@@ -103,7 +116,7 @@ const launch=new URLSearchParams(location.search).has('vk_app_id')?location.sear
 let demoToken='',data=null,busy=false,busyKind='',tab='home',genre='games',format='short',modalOpen=false,modalMode='',toastTimer,profile=null,requestCounter=0,applied=0,draftName=null;
 function demoId(){if(typeof crypto.randomUUID==='function')return crypto.randomUUID();const a=crypto.getRandomValues(new Uint8Array(16));const h=Array.from(a,x=>x.toString(16).padStart(2,'0')).join('');return h.slice(0,8)+'-'+h.slice(8,12)+'-'+h.slice(12,16)+'-'+h.slice(16,20)+'-'+h.slice(20)}
 try{demoToken=localStorage.getItem('blogger-demo-token')||demoId();localStorage.setItem('blogger-demo-token',demoToken)}catch{demoToken=demoId()}
-function startBridge(){if(!window.vkBridge||!launch)return;window.vkBridge.send('VKWebAppInit').then(()=>window.vkBridge.send('VKWebAppGetUserInfo')).then(p=>{if(String(p.id)===new URLSearchParams(launch).get('vk_user_id')){profile=p;if(data&&!modalOpen)render()}}).catch(()=>{})}
+function startBridge(){if(!window.vkBridge||!launch)return;window.vkBridge.send('VKWebAppInit').then(()=>window.vkBridge.send('VKWebAppGetUserInfo')).then(info=>{if(String(info.id)===new URLSearchParams(launch).get('vk_user_id')){profile={id:info.id,first_name:info.first_name,last_name:info.last_name,photo_100:info.photo_100,photo_200:info.photo_200};if(data&&!modalOpen)render();if(!busy)api('state')}}).catch(()=>{})}
 if(window.vkBridge)startBridge();else document.querySelector('script[src]').addEventListener('load',startBridge,{once:true});
 function toast(msg,error=false){if(!msg)return;clearTimeout(toastTimer);$('toast').textContent=msg;$('toast').className='toast'+(error?' error':'');toastTimer=setTimeout(()=>$('toast').classList.add('hide'),3800)}
 async function api(action='state',extra={}){
@@ -111,7 +124,7 @@ async function api(action='state',extra={}){
  const seq=++requestCounter;busy=true;busyKind=action;let ok=false;const controller=new AbortController();const timeout=setTimeout(()=>controller.abort(),12000);
  if(action!=='state'){document.querySelectorAll('[data-action]').forEach(x=>{x.disabled=true});}
  try{
- const res=await fetch('/api/blogger',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action,launch,demo:demoToken,...extra}),signal:controller.signal});
+ const res=await fetch('/api/blogger',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action,launch,demo:demoToken,...(profile?{vk_profile:profile}:{}),...extra}),signal:controller.signal});
  const result=await res.json();
  if(!res.ok)throw new Error(result.error||'Ошибка сервера');
  if(seq>=applied){applied=seq;data=result;data.received=Date.now();if(action!=='state'&&result.message)toast(result.message);if(action==='publish'){const published=result.player.posts[0];showResult(published);}if(action==='rename')draftName=null;render();}
@@ -146,7 +159,28 @@ function chart(){const buckets=Array(7).fill(0);const now=data.now;for(const v o
 function home(){return hero()+'<div class="stats">'+stat('eye','Просмотры',p().views)+stat('heart','Лайки',p().likes)+stat('video','Ролики',p().count)+'</div><div class="dashboard"><div>'+energy()+'<button class="main-btn" data-action="compose">＋ Снять видео</button>'+trends()+boostStrip()+eventCard()+loginReward()+titleRow('Новые публикации','<button class="link-btn" data-tab="video">Все видео →</button>')+postList(3)+'</div><div>'+milestone()+daily()+chart()+'</div></div>'}
 function content(){return headerTitle('Твой контент','Публикуй видео, следи за просмотрами и реакциями.')+'<button class="main-btn" data-action="compose">＋ Снять видео</button>'+titleRow('Все публикации','<span class="subtext">'+number(p().count)+' всего</span>')+postList(60)}
 function shop(){return headerTitle('Оборудование','Улучшай качество новых роликов и увеличивай охваты.')+data.gear.map((g,i)=>'<div class="card rowcard gear-row"><div class="gear-icon drawn-gear" style="background-image:var(--gear-'+g.id+')"></div><div class="grow"><h3>'+esc(g.name)+'</h3><div class="subtext">'+esc(g.desc)+'</div><div class="chart-value">×'+g.factor.toLocaleString('ru-RU')+' просмотров</div></div>'+(i<=p().gear?'<span class="owned">'+(i===p().gear?'Активно':'Куплено')+'</span>':i===p().gear+1?'<button class="secondary" data-action="buy" data-item="'+g.id+'" '+(p().cash<g.price?'disabled':'')+'>'+money(g.price)+'</button>':'<div class="locked">🔒 '+money(g.price)+'</div>')+'</div>').join('')+titleRow('Рекламные контракты')+'<p class="subtext">Каждый доступен один раз в сутки.</p>'+data.ads.map(a=>'<div class="card rowcard gear-row"><div class="gear-icon">'+icon('rank')+'</div><div class="grow"><h3>'+esc(a.name)+'</h3><div class="subtext">От '+number(a.followers)+' подписчиков</div><div class="owned">+'+money(a.reward)+'</div></div><button class="secondary" data-action="ad" data-item="'+a.id+'" '+(p().subs<a.followers||p().ads.includes(a.id)?'disabled':'')+'>'+(p().ads.includes(a.id)?'Получено':p().subs<a.followers?'Закрыто':'Принять')+'</button></div>').join('')}
-function ranking(){return headerTitle('Топ блогеров','Рейтинг реальных участников по подписчикам.')+'<div class="card mine split"><div><div class="subtext">Твоя позиция</div><h2>#'+data.place+'</h2></div><div class="rank-followers">'+number(p().subs)+'<small>подписчиков</small></div></div>'+(p().boost?'<div class="notice">Бонус коллаборации ×1,5: '+p().boost+' следующих видео</div>':'')+data.incoming.map(r=>'<div class="card"><h3>Коллаборация от '+esc(r.name)+'</h3><div class="subtext">Оба получат бонус к следующему видео.</div><div class="button-row"><button class="secondary" data-action="accept" data-item="'+esc(r.id)+'">Принять</button><button class="secondary" data-action="decline" data-item="'+esc(r.id)+'">Отклонить</button></div></div>').join('')+data.ranking.map(r=>'<div class="card rowcard rank-row '+(r.mine?'mine':'')+'"><div class="rank-num">'+(r.place===1?'🥇':r.place===2?'🥈':r.place===3?'🥉':r.place)+'</div><div class="avatar">'+esc(r.name.slice(0,1).toUpperCase())+'</div><div class="grow"><h3 style="overflow-wrap:anywhere">'+esc(r.name)+(r.mine?' (ты)':'')+'</h3><div class="subtext">'+(r.mine?'Твой канал':'Блогер')+'</div></div><div class="rank-followers">'+compact(r.subs)+'<small>подписчиков</small></div>'+(!r.mine&&r.subs>=100&&p().subs>=100?'<button class="secondary" aria-label="Пригласить на коллаборацию" data-action="invite" data-item="'+esc(r.id)+'">🤝</button>':'')+'</div>').join('')+'<div class="subtext">Рейтинг обновляется при активности игроков. Коллаборации открываются со 100 подписчиков.</div>'}
+const failedRankPhotos=new Set();
+function rankAvatarURL(raw){
+ if(typeof raw!=='string'||raw.length>2048||/[\s\\<>"\u0000-\u001f]/.test(raw))return '';
+ try{const u=new URL(raw);const host=u.hostname.toLowerCase();return u.protocol==='https:'&&!u.username&&!u.password&&!u.port&&['userapi.com','vkuserphoto.ru','vk.com','vk.ru','vk-cdn.net','vkcdn.ru'].some(d=>host===d||host.endsWith('.'+d))?raw:''}catch{return ''}
+}
+function rankCard(r){
+ const match=/^vk:([1-9][0-9]{0,18})$/.exec(r.id);
+ const pending=r.mine&&profile&&match&&String(profile.id)===match[1]?profile:null;
+ const vkInfo=pending||r.vk_profile;
+ const hasName=!!(match&&vkInfo&&String(vkInfo.id)===match[1]&&typeof vkInfo.first_name==='string'&&typeof vkInfo.last_name==='string'&&vkInfo.first_name.trim()&&vkInfo.last_name.trim());
+ const fullName=hasName?(vkInfo.first_name+' '+vkInfo.last_name):r.name;
+ const photo=hasName?(rankAvatarURL(vkInfo.photo_200)||rankAvatarURL(vkInfo.photo_100)):'';
+ const href=match?'https://vk.com/id'+match[1]:'';
+ const avatar='<div class="avatar" aria-hidden="true">'+esc(fullName.slice(0,1).toUpperCase())+(photo&&!failedRankPhotos.has(photo)?'<img class="rank-photo" src="'+esc(photo)+'" alt="" referrerpolicy="no-referrer" loading="lazy" decoding="async">':'')+'</div>';
+ const title=esc(fullName)+(r.mine?' (ты)':'')+(href?'<span class="rank-external" aria-hidden="true">↗</span>':'');
+ const subtitle=hasName?esc(r.name):href?'Профиль ВК':r.mine?'Твой канал':'Блогер';
+ const identity=avatar+'<div class="grow"><h3 class="rank-name">'+title+'</h3><div class="subtext rank-channel">'+subtitle+'</div></div>';
+ const link=href?'<a class="rank-identity" href="'+href+'" target="_blank" rel="noopener noreferrer" aria-label="Открыть профиль ВК: '+esc(fullName)+'">'+identity+'</a>':'<div class="rank-identity">'+identity+'</div>';
+ return '<div class="card rowcard rank-row '+(r.mine?'mine':'')+'"><div class="rank-num">'+(r.place===1?'🥇':r.place===2?'🥈':r.place===3?'🥉':number(r.place))+'</div>'+link+'<div class="rank-followers">'+compact(r.subs)+'<small>подписчиков</small></div>'+(!r.mine&&r.subs>=100&&p().subs>=100?'<button class="secondary rank-invite" aria-label="Пригласить на коллаборацию" data-action="invite" data-item="'+esc(r.id)+'">🤝 Коллаборация</button>':'')+'</div>';
+}
+document.addEventListener('error',e=>{if(e.target.classList?.contains('rank-photo')){failedRankPhotos.add(e.target.getAttribute('src'));e.target.hidden=true}},true);
+function ranking(){return headerTitle('Топ блогеров','Рейтинг реальных участников по подписчикам.')+'<div class="card mine split"><div><div class="subtext">Твоя позиция</div><h2>#'+data.place+'</h2></div><div class="rank-followers">'+number(p().subs)+'<small>подписчиков</small></div></div>'+(p().boost?'<div class="notice">Бонус коллаборации ×1,5: '+p().boost+' следующих видео</div>':'')+data.incoming.map(r=>'<div class="card"><h3>Коллаборация от '+esc(r.name)+'</h3><div class="subtext">Оба получат бонус к следующему видео.</div><div class="button-row"><button class="secondary" data-action="accept" data-item="'+esc(r.id)+'">Принять</button><button class="secondary" data-action="decline" data-item="'+esc(r.id)+'">Отклонить</button></div></div>').join('')+data.ranking.map(rankCard).join('')+'<div class="subtext">Рейтинг обновляется при активности игроков. Коллаборации открываются со 100 подписчиков.</div>'}
 function profilePage(){const s=stage();return headerTitle('Профиль','Твой канал и карьерные достижения.')+hero()+'<div class="card"><h3>Название канала</h3><div class="profile-form" style="margin-top:11px"><input maxlength="24" id="channel-name" aria-label="Название канала" value="'+esc(draftName??p().name)+'"><button class="secondary" data-action="rename">Сохранить</button></div>'+(profile?'<div class="subtext" style="margin-top:8px">VK: '+esc(profile.first_name+' '+profile.last_name)+'</div>':'')+'</div><div class="grid2"><div class="card"><div class="subtext">Доход канала</div><h2 class="total-gain">'+money(p().revenue)+'</h2></div><div class="card"><div class="subtext">Комментариев</div><h2>'+number(p().comments)+'</h2></div><div class="card"><div class="subtext">Событий завершено</div><h2>'+number(p().events_done||0)+'</h2></div><div class="card"><div class="subtext">Оборудование</div><h2>'+(p().gear+1)+'/'+data.gear.length+'</h2></div></div>'+titleRow('Карьера')+'<div class="card">'+data.stages.map((a,i)=>'<div class="stage '+(i<s.i?'done':i===s.i?'current':'')+'"><span class="circle">'+(i<s.i?'✓':i+1)+'</span><span>'+esc(a[1])+'</span><span class="subtext">'+number(a[0])+'</span></div>').join('')+'</div>'}
 function render(){
  if(!data)return;

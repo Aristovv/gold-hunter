@@ -9,6 +9,7 @@ import re
 import sqlite3
 import time
 import uuid
+import unicodedata
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qsl, urlencode, urlsplit
@@ -137,6 +138,38 @@ def identity(data):
     if DEMO and isinstance(token,str) and re.fullmatch(r"[a-f0-9-]{36}",token):
         return "demo:"+token
     return None
+
+# Display names/photos are supplied by VK Bridge on the authenticated client.
+# They are not authentication credentials; the profile link always uses the signed VK ID.
+def safe_avatar_url(raw):
+    if not isinstance(raw,str) or not raw or len(raw)>2048 or any(c.isspace() or ord(c)<32 or c in '\\<>"' for c in raw):
+        return ""
+    try:
+        parts=urlsplit(raw)
+        host=(parts.hostname or "").lower()
+        domains=("userapi.com","vkuserphoto.ru","vk.com","vk.ru","vk-cdn.net","vkcdn.ru")
+        if parts.scheme=="https" and parts.username is None and parts.password is None and parts.port is None and any(host==d or host.endswith("."+d) for d in domains):
+            return raw
+    except ValueError:
+        pass
+    return ""
+
+def vk_profile(uid, raw):
+    if not re.fullmatch(r"vk:[1-9][0-9]{0,18}",uid) or not isinstance(raw,dict):
+        return None
+    if str(raw.get("id",""))!=uid[3:]:
+        return None
+    def clean_name(value):
+        if not isinstance(value,str):return ""
+        return " ".join("".join(c for c in value[:256] if unicodedata.category(c) not in ("Cc","Cf","Cs")).split())[:80]
+    first,last=clean_name(raw.get("first_name")),clean_name(raw.get("last_name"))
+    if not first or not last:return None
+    avatar=safe_avatar_url(raw.get("photo_200")) or safe_avatar_url(raw.get("photo_100"))
+    return dict(id=uid[3:],first_name=first,last_name=last,photo_200=avatar)
+
+def sync_vk_profile(uid,p,raw):
+    parsed=vk_profile(uid,raw)
+    if parsed is not None:p["vk_profile"]=parsed
 
 def new_player(uid, now):
     return dict(name="Мой канал", cash=500, subs=0, views=0, likes=0, comments=0, revenue=0, count=0,
@@ -366,17 +399,18 @@ def public_state(db,uid,p,now,message=""):
     rank=[]
     for i,r in enumerate(rank_rows,1):
         q=json.loads(r["data"])
-        rank.append(dict(id=r["uid"],name=q["name"],subs=r["subscribers"],mine=r["uid"]==uid,place=i))
+        rank.append(dict(id=r["uid"],name=q["name"],subs=r["subscribers"],mine=r["uid"]==uid,place=i,vk_profile=vk_profile(r["uid"],q.get("vk_profile"))))
     position=db.execute("SELECT COUNT(*) FROM creators WHERE uid LIKE ? AND (subscribers>? OR (subscribers=? AND uid<?))",(scope,p["subs"],p["subs"],uid)).fetchone()[0]+1
     incoming=[]
     for r in db.execute("SELECT c.id,u.data FROM collabs c JOIN creators u ON u.uid=c.sender WHERE c.receiver=? AND c.status='pending' AND c.created>? ORDER BY c.created DESC LIMIT 50",(uid,now-86400)):
         incoming.append(dict(id=r["id"],name=json.loads(r["data"])["name"]))
     safe=dict(p)
+    safe["vk_profile"]=vk_profile(uid,p.get("vk_profile"))
     for key in ("studio_event","last_event_kind","event_day","event_count"):safe.pop(key,None)
     safe["posts"]=[dict({k:v for k,v in item.items() if k not in ("target","conversion")},cover=cover_variant(item),comment_preview=video_comments(item),can_promote=not item.get("promoted") and now-item["at"]<item["duration"] and item["target"]*165<=250_000_000*100) for item in p["posts"]]
     return dict(player=safe,genres=GENRES,formats=FORMATS,gear=GEAR,stages=STAGES,ads=ADS,
                 trends=trend(now),ranking=rank,place=position,incoming=incoming,now=now,energy_period=ENERGY_PERIOD,
-                day_end=(int(now//86400)+1)*86400,milestones=MILESTONES,promotion=PROMOTION,version=3,event=public_event(p),message=message,demo=uid.startswith("demo:"),comments=COMMENTS)
+                day_end=(int(now//86400)+1)*86400,milestones=MILESTONES,promotion=PROMOTION,version=4,event=public_event(p),message=message,demo=uid.startswith("demo:"),comments=COMMENTS)
 
 class Handler(BaseHTTPRequestHandler):
     def log_message(self, fmt,*args):
@@ -397,7 +431,7 @@ class Handler(BaseHTTPRequestHandler):
         if path in ("/","/index.html"):
             self.reply(200,(ROOT/"index.html").read_bytes(),"text/html; charset=utf-8")
         elif path=="/health":
-            self.reply(200,{"ok":True,"game":"blogger","version":3})
+            self.reply(200,{"ok":True,"game":"blogger","version":4})
         else:self.reply(404,{"error":"Не найдено"})
     def do_POST(self):
         if urlsplit(self.path).path!="/api/blogger":
@@ -418,6 +452,7 @@ class Handler(BaseHTTPRequestHandler):
                 db.execute("BEGIN IMMEDIATE")
                 p=load_player(db,uid,now)
                 refresh(p,now)
+                sync_vk_profile(uid,p,data.get("vk_profile"))
                 try:
                     msg=action(db,uid,p,data,now)
                 except GameError as e:
