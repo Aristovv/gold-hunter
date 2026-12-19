@@ -2,6 +2,9 @@ import base64
 import hashlib
 import hmac
 import os
+import math
+import random
+import statistics
 import tempfile
 import time
 import unittest
@@ -53,7 +56,7 @@ class GameTest(unittest.TestCase):
         first_cash=self.p["cash"]
         s.refresh(self.p,self.now+3600)
         self.assertGreater(self.p["views"],first_views)
-        self.assertGreater(self.p["cash"],first_cash)
+        self.assertGreaterEqual(self.p["cash"],first_cash)
         self.assertEqual(self.p["energy"],100)
         earned=self.p["cash"]
         s.refresh(self.p,self.now+3601)
@@ -73,9 +76,9 @@ class GameTest(unittest.TestCase):
     def test_energy_and_cooldown(self):
         self.act("publish",genre="food",format="live")
         with self.assertRaises(s.GameError):self.act("publish",genre="food",format="live")
-        self.now+=9
+        self.now+=s.PUBLISH_COOLDOWN+1
         self.act("publish",genre="food",format="live")
-        self.now+=9
+        self.now+=s.PUBLISH_COOLDOWN+1
         with self.assertRaises(s.GameError):self.act("publish",genre="food",format="live")
         self.assertEqual(self.p["energy"],20)
 
@@ -163,28 +166,34 @@ class GameTest(unittest.TestCase):
         with self.assertRaises(s.GameError):self.act("milestone",item="10")
         self.act("publish",genre="games",format="short")
         video=self.p["posts"][0]
-        self.assertEqual(video["duration"],180)
+        self.assertEqual(video["duration"],2700)
         target=video["target"]
         views=video["views"]
         self.act("promote",item=video["id"])
-        self.assertEqual(video["target"],target*165//100)
-        self.assertGreater(video["views"],views)
+        self.assertEqual(video["target"],views+math.ceil((target-views)*s.PROMOTE_FACTOR))
+        self.assertEqual(video["views"],views)
+        s.refresh(self.p,self.now+video["duration"])
+        self.assertEqual(video["views"],video["target"])
         with self.assertRaises(s.GameError):self.act("promote",item=video["id"])
 
     def test_legacy_migration(self):
-        # v1 player and post survive migration; old progress retains original curve.
+        # Old credited statistics stay; only pending distribution moves to the slower curve.
         for key in ("login_day","login_streak","milestones"):
             self.p.pop(key,None)
         self.p["posts"]=[dict(id="legacy",genre="games",format="short",title="Old video",at=self.now-3600,duration=3600,target=300,conversion=.05,views=200,subs=10,likes=15,comments=1,revenue=32,viral=False,trending=False)]
         self.p.update(views=200,subs=10,likes=15,comments=1,revenue=32,cash=532)
         s.refresh(self.p,self.now)
-        self.assertEqual(self.p["views"],300)
-        self.assertEqual(self.p["subs"],15)
-        self.assertEqual(self.p["cash"],548)
+        self.assertEqual(self.p["views"],200)
+        self.assertEqual(self.p["subs"],10)
+        self.assertEqual(self.p["cash"],532)
         self.assertEqual(self.p["login_day"],-1)
         self.assertEqual(self.p["milestones"],[])
-        s.refresh(self.p,self.now+30)
-        self.assertEqual(self.p["cash"],548)
+        s.refresh(self.p,self.now+2700)
+        self.assertEqual(self.p["views"],236)
+        self.assertEqual(self.p["subs"],10)
+        self.assertEqual(self.p["cash"],533)
+        s.refresh(self.p,self.now+2701)
+        self.assertEqual(self.p["cash"],533)
 
     def test_studio_events_fixed_rewards_and_no_double_claim(self):
         self.p["count"]=2
@@ -227,7 +236,7 @@ class GameTest(unittest.TestCase):
         self.act("publish",genre="sport",format="short")
         first=self.p["posts"][0]
         self.assertEqual(self.p["studio_boost"],1)
-        self.now+=6
+        self.now+=s.PUBLISH_COOLDOWN+1
         self.act("publish",genre="sport",format="short")
         second=self.p["posts"][0]
         self.assertNotEqual(first["title"],second["title"])
@@ -236,5 +245,95 @@ class GameTest(unittest.TestCase):
         self.assertEqual(len(s.GEAR),12)
         self.assertEqual(len(s.STAGES),14)
         self.assertEqual(s.cover_variant({"id":"legacy"}),s.cover_variant({"id":"legacy"}))
+
+    def test_slow_growth_and_weekly_reset(self):
+        self.now=s.week_start(self.now)+3600
+        s.refresh(self.p,self.now)
+        self.p["subs"]=450
+        self.p["gear"]=2
+        rng=random.Random(23)
+        sample=[s.make_reach(self.p,s.GENRES[0],s.FORMATS[0],False,False,rng)[0] for _ in range(500)]
+        self.assertGreater(statistics.median(sample),80)
+        self.assertLess(statistics.median(sample),200)
+        self.act("publish",genre="games",format="short")
+        v=self.p["posts"][0]
+        self.assertLessEqual(v["views"],max(1,int(v["target"]*.035)))
+        self.assertEqual(v["subs"],int(v["views"]*v["conversion"]))
+        self.assertGreaterEqual(v["conversion"],.006)
+        self.assertLessEqual(v["conversion"],.018)
+        first=v["views"]
+        s.refresh(self.p,self.now+600)
+        self.assertGreater(v["views"],first)
+        self.assertLess(v["views"],v["target"])
+        s.refresh(self.p,self.now+2700)
+        self.assertEqual(v["views"],v["target"])
+        self.assertEqual(v["subs"],int(v["target"]*v["conversion"]))
+        self.assertEqual(self.p["week_views"],v["target"])
+        s.save_player(self.db,self.uid,self.p)
+        state=s.public_state(self.db,self.uid,self.p,self.now+2700)
+        self.assertEqual(state["weekly"][0]["views"],v["target"])
+        self.assertNotIn("rpm",state["player"]["posts"][0])
+        self.assertEqual(state["player"]["posts"][0]["delivery_progress"],100)
+        self.now=s.week_start(self.now)+604800
+        s.refresh(self.p,self.now)
+        self.assertEqual(self.p["week_views"],0)
+        s.save_player(self.db,self.uid,self.p)
+        self.assertEqual(s.public_state(self.db,self.uid,self.p,self.now)["weekly"],[])
+
+    def test_multiplayer_battle_and_single_reward(self):
+        other=s.new_player("vk:200",self.now)
+        self.p["subs"]=200
+        other["subs"]=230
+        s.refresh(other,self.now)
+        s.save_player(self.db,self.uid,self.p)
+        s.save_player(self.db,"vk:200",other)
+        self.act("battle_invite",target="vk:200")
+        battle=self.db.execute("SELECT id FROM battles").fetchone()[0]
+        self.assertEqual(s.public_battles(self.db,"vk:200",self.now)[0]["incoming"],True)
+        with self.assertRaises(s.GameError):self.act("battle_accept",item=battle)
+        with self.assertRaises(s.GameError):self.act("battle_invite",target="vk:200")
+        s.action(self.db,"vk:200",other,dict(action="battle_accept",item=battle),self.now)
+        self.act("publish",genre="games",format="short")
+        s.action(self.db,"vk:200",other,dict(action="publish",genre="tech",format="video"),self.now)
+        raw=self.db.execute("SELECT post FROM battle_entries WHERE uid=?",(self.uid,)).fetchone()[0]
+        self.act("promote",item=self.p["posts"][0]["id"])
+        self.assertEqual(self.db.execute("SELECT post FROM battle_entries WHERE uid=?",(self.uid,)).fetchone()[0],raw)
+        self.now+=s.PUBLISH_COOLDOWN+1
+        self.act("publish",genre="sport",format="short")
+        self.assertEqual(self.db.execute("SELECT COUNT(*) FROM battle_entries").fetchone()[0],2)
+        with self.assertRaises(s.GameError):self.act("battle_claim",item=battle)
+        self.now+=86400
+        me=s.public_battles(self.db,self.uid,self.now)[0]
+        them=s.public_battles(self.db,"vk:200",self.now)[0]
+        self.assertEqual(me["status"],"finished")
+        self.assertEqual(me["mine"],them["theirs"])
+        self.assertIn(me["reward"]+them["reward"],(400,600))
+        cash=self.p["cash"]
+        self.act("battle_claim",item=battle)
+        self.assertEqual(self.p["cash"],cash+me["reward"])
+        self.assertEqual(self.p["battles_played"],1)
+        self.assertEqual(self.p["battle_wins"],int(me["reward"]==500))
+        with self.assertRaises(s.GameError):self.act("battle_claim",item=battle)
+        s.action(self.db,"vk:200",other,dict(action="battle_claim",item=battle),self.now)
+        self.assertEqual(other["battles_played"],1)
+
+    def test_battle_requires_both_entries_and_similar_channels(self):
+        other=s.new_player("vk:200",self.now)
+        self.p["subs"]=100
+        s.save_player(self.db,self.uid,self.p)
+        other["subs"]=301
+        s.save_player(self.db,"vk:200",other)
+        with self.assertRaises(s.GameError):self.act("battle_invite",target="vk:200")
+        other["subs"]=200
+        s.refresh(other,self.now)
+        s.save_player(self.db,"vk:200",other)
+        self.act("battle_invite",target="vk:200")
+        battle=self.db.execute("SELECT id FROM battles").fetchone()[0]
+        s.action(self.db,"vk:200",other,dict(action="battle_accept",item=battle),self.now)
+        self.act("publish",genre="games",format="short")
+        self.now+=86401
+        self.assertEqual(s.public_battles(self.db,self.uid,self.now)[0]["reward"],0)
+        self.act("battle_claim",item=battle)
+        self.assertEqual(self.p["battles_played"],0)
 
 if __name__=="__main__":unittest.main()
