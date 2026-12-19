@@ -34,6 +34,70 @@ class GameTest(unittest.TestCase):
     def act(self,action,**kw):
         return s.action(self.db,self.uid,self.p,dict(action=action,**kw),self.now)
 
+    def test_v10_legacy_and_cosmetics(self):
+        for key in ("series","decor_owned","decor_equipped"):self.p.pop(key)
+        before=(self.p["cash"],self.p["subs"],self.p["count"])
+        s.refresh(self.p,self.now)
+        self.assertEqual(before,(self.p["cash"],self.p["subs"],self.p["count"]))
+        self.act("decor_buy",item="hood_mint")
+        self.assertEqual(self.p["cash"],before[0]-250)
+        self.assertEqual(self.p["decor_equipped"]["hood"],"hood_mint")
+        for key in ("hood_mint","season_games","chair_blue"):
+            with self.assertRaises(s.GameError):self.act("decor_buy",item=key)
+        self.act("decor_reset",item="hood")
+        self.assertNotIn("hood",self.p["decor_equipped"])
+        self.act("decor_equip",item="hood_mint")
+
+    def test_v10_series_and_validation(self):
+        with self.assertRaises(s.GameError):self.act("series_create",item="games")
+        self.p["subs"]=100
+        self.act("series_create",item="games")
+        with self.assertRaises(s.GameError):self.act("series_create",item="games")
+        for args in (dict(genre="life",format="short",series_id="games"),dict(genre="games",format="short",idea=[]),dict(genre="games",format="short",series_id={})):
+            with self.assertRaises(s.GameError):self.act("publish",**args)
+        self.assertEqual(self.p["count"],0)
+        self.act("publish",genre="games",format="short",series_id="games",idea="challenge",style="dynamic")
+        self.assertEqual(self.p["series"]["games"]["episodes"],1)
+        self.assertEqual(self.p["posts"][0]["episode"],1)
+        self.assertEqual(self.p["posts"][0]["duration"],2700)
+        self.assertLessEqual(self.p["posts"][0]["conversion"],.018)
+
+    def test_v10_season_caps_leagues_rewards(self):
+        sid=s.season_id(self.now)
+        self.now=sid*s.SEASON_PERIOD+3600
+        theme=s.season_genre(sid)
+        self.p["subs"]=100
+        for _ in range(9):s.season_score(self.db,self.uid,self.p,theme,self.now)
+        self.p["subs"]=100000
+        s.save_player(self.db,self.uid,self.p)
+        t=s.public_season(self.db,self.uid,self.p,self.now)
+        self.assertEqual((t["points"],t["day_count"],t["league"],t["place"]),(10,5,"Бронзовая",1))
+        cash=self.p["cash"]
+        self.act("season_claim",item=f"{sid}:0")
+        self.assertEqual(self.p["cash"],cash+150)
+        for key in (f"{sid}:0",f"{sid}:1",f"{sid+1}:0"):
+            with self.assertRaises(s.GameError):self.act("season_claim",item=key)
+        # Earn a full season goal and claim after the boundary.
+        for day in range(1,4):
+            for _ in range(5):s.season_score(self.db,self.uid,self.p,theme,sid*s.SEASON_PERIOD+day*86400)
+        after=(sid+1)*s.SEASON_PERIOD
+        self.assertTrue(any(x["exclusive"] for x in s.public_season(self.db,self.uid,self.p,after)["pending"]))
+        s.action(self.db,self.uid,self.p,dict(action="season_claim",item=f"{sid}:2"),after)
+        self.assertIn("season_"+theme,self.p["decor_owned"])
+        self.assertEqual(s.public_season(self.db,self.uid,self.p,after)["points"],0)
+        self.assertEqual(self.p["subs"],100000)
+
+    def test_v10_brand_package_fixed(self):
+        self.p["subs"]=1200
+        s.refresh(self.p,self.now)
+        c=self.p["brand_contract"]
+        pkg=c["packages"][1].copy()
+        with self.assertRaises(s.GameError):self.act("brand_accept",item=c["id"],package="fake")
+        self.act("brand_accept",item=c["id"],package=pkg["id"],reward=1000000000)
+        self.assertEqual(c["reward"],pkg["reward"])
+        self.assertEqual(c["ends"],self.now+43200)
+        self.assertEqual(c["required_count"],1)
+
     def test_v9_notifications_plaques_and_legacy_save(self):
         # A legacy account gets already-earned plaques, but no retroactive money or unread alerts.
         self.p.pop("plaques_seen")
@@ -58,7 +122,7 @@ class GameTest(unittest.TestCase):
         s.refresh(self.p,self.now+2)
         self.assertTrue(self.p["notices"][0]["read"])
         state=s.public_state(self.db,self.uid,self.p,self.now)
-        self.assertEqual(state["version"],9)
+        self.assertEqual(state["version"],10)
         self.assertEqual(sum(a["earned"] for a in state["plaques"]),2)
 
     def test_v9_view_alerts_and_stable_comments(self):

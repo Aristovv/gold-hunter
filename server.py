@@ -177,7 +177,69 @@ def hired(p,role):
 def energy_cost(p,f):
     return max(1,math.ceil(f["energy"]*.9)) if hired(p,"producer") else f["energy"]
 
+# V10: small, bounded creative bonuses; all cosmetics are purely visual.
+IDEAS=[dict(id="classic",name="Своя идея",desc="Без бонуса"),dict(id="challenge",name="Челлендж",desc="+4% коротким роликам"),dict(id="guide",name="Полезный совет",desc="+4% видео и эфирам")]
+STYLES=[dict(id="natural",name="Живой",desc="Без бонуса"),dict(id="dynamic",name="Динамичный",desc="+3% коротким роликам"),dict(id="story",name="История",desc="+3% большим видео и эфирам")]
+SERIES=[dict(id=g["id"],name=n,genre=g["id"]) for g,n in zip(GENRES,["Игровой марафон","Дневник автора","Смешные истории","Тест по делу","Путь к рекорду","Готовим вместе"])]
+DECOR=[
+ dict(id="hood_mint",slot="hood",name="Мятная толстовка",color="#54c8ae",price=250,followers=0),
+ dict(id="hood_blue",slot="hood",name="Синяя толстовка",color="#568edb",price=850,followers=100),
+ dict(id="hood_rose",slot="hood",name="Коралл",color="#d8819e",price=2000,followers=500),
+ dict(id="chair_blue",slot="chair",name="Кресло «Океан»",color="#416f91",price=800,followers=100),
+ dict(id="chair_purple",slot="chair",name="Кресло «Космос»",color="#735d9f",price=3000,followers=1000),
+ dict(id="light_ice",slot="light",name="Ледяное сияние",color="#83cfff",price=600,followers=100),
+ dict(id="light_pink",slot="light",name="Розовый неон",color="#f495ba",price=1700,followers=500),
+ dict(id="wall_wave",slot="wall",name="Постер «Волна»",color="#59cecf",price=400,followers=0),
+ dict(id="wall_moon",slot="wall",name="Постер «Луна»",color="#b7a5ed",price=1500,followers=500),
+]+[dict(id="season_"+g["id"],slot="wall",name="Сезон: "+g["name"],color=g["color"],price=None,followers=0) for g in GENRES]
+SEASON_PERIOD=14*86400
+SEASON_GOALS=(8,22,40)
+def season_id(now):return int(now//SEASON_PERIOD)
+def season_genre(sid):return GENRES[sid%len(GENRES)]["id"]
+def season_reward(league,stage):return max(50,league["prizes"][0]*(stage+1)//10)
+def season_score(db,uid,p,g,now):
+    sid=season_id(now);day=int(now//86400)
+    db.execute("INSERT OR IGNORE INTO season_scores(uid,season,league,day,day_count,points,claimed) VALUES(?,?,?,?,0,0,0)",(uid,sid,league_for(p["subs"])["id"],day))
+    row=db.execute("SELECT * FROM season_scores WHERE uid=? AND season=?",(uid,sid)).fetchone()
+    count=row["day_count"] if row["day"]==day else 0
+    if count<5:
+        db.execute("UPDATE season_scores SET day=?,day_count=?,points=points+? WHERE uid=? AND season=?",(day,count+1,2 if g==season_genre(sid) else 1,uid,sid))
+def season_claim(db,uid,p,data,now):
+    key=data.get("item")
+    if not isinstance(key,str) or not re.fullmatch(r"[0-9]{1,9}:[0-2]",key):raise GameError("Награда недоступна.")
+    sid,stage=map(int,key.split(":"))
+    row=db.execute("SELECT * FROM season_scores WHERE uid=? AND season=?",(uid,sid)).fetchone()
+    if sid>season_id(now) or not row or row["points"]<SEASON_GOALS[stage] or row["claimed"]&(1<<stage):raise GameError("Награда недоступна или уже получена.")
+    reward=season_reward(league_by_id(row["league"]),stage)
+    db.execute("UPDATE season_scores SET claimed=claimed|? WHERE uid=? AND season=?",(1<<stage,uid,sid))
+    p["cash"]+=reward;p["revenue"]+=reward
+    if stage==2:
+        item="season_"+season_genre(sid)
+        if item not in p["decor_owned"]:p["decor_owned"].append(item)
+    return f"Награда сезона: +{reward} ₽."
+def public_season(db,uid,p,now):
+    sid=season_id(now);day=int(now//86400)
+    row=db.execute("SELECT * FROM season_scores WHERE uid=? AND season=?",(uid,sid)).fetchone()
+    league=league_by_id(row["league"]) if row else league_for(p["subs"])
+    scope=uid.split(":")[0]+":%"
+    leaders=[]
+    for i,r in enumerate(db.execute("SELECT s.uid,s.points,c.data FROM season_scores s JOIN creators c ON c.uid=s.uid WHERE s.season=? AND s.league=? AND s.uid LIKE ? AND s.points>0 ORDER BY s.points DESC,s.uid LIMIT 20",(sid,league["id"],scope)),1):
+        q=json.loads(r["data"])
+        leaders.append(dict(id=r["uid"],name=q["name"],points=r["points"],views=r["points"],mine=r["uid"]==uid,place=i,vk_profile=vk_profile(r["uid"],q.get("vk_profile"))))
+    points=row["points"] if row else 0
+    claimed=row["claimed"] if row else 0
+    goals=[dict(item=f"{sid}:{i}",target=t,reward=season_reward(league,i),claimed=bool(claimed&(1<<i)),exclusive=i==2) for i,t in enumerate(SEASON_GOALS)]
+    pending=[]
+    for r in db.execute("SELECT * FROM season_scores WHERE uid=? AND season<? AND (claimed&7)!=7 ORDER BY season DESC",(uid,sid)):
+        for i,t in enumerate(SEASON_GOALS):
+            if r["points"]>=t and not r["claimed"]&(1<<i):
+                pending.append(dict(item=f"{r['season']}:{i}",target=t,reward=season_reward(league_by_id(r["league"]),i),genre=season_genre(r["season"]),exclusive=i==2))
+    place=db.execute("SELECT COUNT(*) FROM season_scores WHERE season=? AND league=? AND uid LIKE ? AND (points>? OR (points=? AND uid<?))",(sid,league["id"],scope,points,points,uid)).fetchone()[0]+1 if points else None
+    return dict(id=sid,genre=season_genre(sid),ends=(sid+1)*SEASON_PERIOD,league=league["name"],points=points,day_count=row["day_count"] if row and row["day"]==day else 0,goals=goals,pending=pending,leaders=leaders,place=place)
 def career_init(p):
+    p.setdefault("series",{})
+    p.setdefault("decor_owned",[])
+    p.setdefault("decor_equipped",{})
     if "genre_xp" not in p:
         p["genre_xp"]={g["id"]:sum(v.get("genre")==g["id"] for v in p["posts"]) for g in GENRES}
     p.setdefault("reputation",50)
@@ -250,6 +312,11 @@ def refresh_brand(p,now):
     p["brand_contract"]=dict(id=uuid.uuid4().hex[:12],genre=g["id"],name=BRAND_NAMES[g["id"]],
                               status="offered",accept_until=now+86400,ends=None,
                               required_count=n,required_views=views,max_entries=n+2,reward=reward,entries=[])
+    c=p["brand_contract"]
+    c["packages"]=[dict(id="standard",name="Стандарт",required_count=n,required_views=views,reward=reward,hours=24),
+                   dict(id="quick",name="Блиц",required_count=1,required_views=max(25,views//2),reward=reward*65//100,hours=12)]
+    if p["subs"]>=1000:
+        c["packages"].append(dict(id="series",name="Серия интеграций",required_count=3,required_views=min(10_000_000,views*2),reward=min(600_000,reward*17//10),hours=48))
     p["brand_day"]=day
 
 def register_brand_entry(p,v,now):
@@ -269,7 +336,12 @@ def brand_action(p,data,now):
     cmd=data["action"]
     if not c or data.get("item")!=c["id"]:raise GameError("Предложение уже недоступно.")
     if cmd=="brand_accept" and c["status"]=="offered" and now<c["accept_until"]:
-        c.update(status="active",ends=now+86400)
+        package=data.get("package")
+        if package is not None:
+            choice=lookup(c.get("packages",[]),package)
+            if not choice:raise GameError("Выбери доступный пакет.")
+            c.update(required_count=choice["required_count"],required_views=choice["required_views"],reward=choice["reward"],max_entries=choice["required_count"]+2,package=choice["id"],ends=now+choice["hours"]*3600,status="active")
+        else:c.update(status="active",ends=now+86400)
         return "Контракт принят. Начни с ролика нужного жанра."
     if cmd=="brand_decline" and c["status"] in ("offered","active"):
         c["status"]="declined"
@@ -294,6 +366,9 @@ def init_db():
         db.execute("PRAGMA journal_mode=WAL")
         db.execute("CREATE TABLE IF NOT EXISTS creators (uid TEXT PRIMARY KEY, data TEXT NOT NULL, subscribers INTEGER NOT NULL DEFAULT 0)")
         db.execute("CREATE INDEX IF NOT EXISTS creators_rank ON creators(subscribers DESC)")
+        db.execute("""CREATE TABLE IF NOT EXISTS season_scores(
+            uid TEXT NOT NULL,season INTEGER NOT NULL,league TEXT NOT NULL,day INTEGER NOT NULL,day_count INTEGER NOT NULL,points INTEGER NOT NULL,claimed INTEGER NOT NULL,PRIMARY KEY(uid,season))""")
+        db.execute("CREATE INDEX IF NOT EXISTS season_rank ON season_scores(season,league,points DESC,uid)")
         columns={r["name"] for r in db.execute("PRAGMA table_info(creators)")}
         if "week_start" not in columns:db.execute("ALTER TABLE creators ADD COLUMN week_start INTEGER NOT NULL DEFAULT -1")
         if "week_views" not in columns:db.execute("ALTER TABLE creators ADD COLUMN week_views INTEGER NOT NULL DEFAULT 0")
@@ -739,6 +814,27 @@ def action(db,uid,p,data,now):
     cmd=data.get("action","state")
     day=int(now//86400)
     if cmd=="state": return ""
+    if cmd=="season_claim":return season_claim(db,uid,p,data,now)
+    if cmd=="series_create":
+        item=lookup(SERIES,data.get("item"))
+        if not item or p["subs"]<100 or item["id"] in p["series"]:raise GameError("Серия пока недоступна или уже создана.")
+        p["series"][item["id"]]=dict(title=item["name"],genre=item["genre"],episodes=0)
+        return "Серия создана!"
+    if cmd in ("decor_buy","decor_equip"):
+        item=lookup(DECOR,data.get("item"))
+        if not item:raise GameError("Предмет не найден.")
+        key=item["id"]
+        if cmd=="decor_buy":
+            if key in p["decor_owned"] or item["price"] is None or p["subs"]<item["followers"] or p["cash"]<item["price"]:raise GameError("Покупка недоступна.")
+            p["cash"]-=item["price"];p["decor_owned"].append(key)
+        elif key not in p["decor_owned"]:raise GameError("Сначала открой предмет.")
+        p["decor_equipped"][item["slot"]]=key
+        return "Студия обновлена!"
+    if cmd=="decor_reset":
+        slot=data.get("item")
+        if slot not in ("hood","chair","light","wall"):raise GameError("Предмет не найден.")
+        p["decor_equipped"].pop(slot,None)
+        return "Обычное оформление восстановлено."
     if cmd=="notices_read":
         for notice in p["notices"]:notice["read"]=True
         return ""
@@ -762,6 +858,11 @@ def action(db,uid,p,data,now):
         g=lookup(GENRES,data.get("genre"))
         f=lookup(FORMATS,data.get("format"))
         if not g or not f: raise GameError("Выбери жанр и формат.")
+        idea=lookup(IDEAS,data.get("idea","classic"))
+        style=lookup(STYLES,data.get("style","natural"))
+        if not idea or not style:raise GameError("Выбери идею и подачу.")
+        sid=data.get("series_id","")
+        if not isinstance(sid,str) or (sid and (sid not in p["series"] or p["series"][sid]["genre"]!=g["id"])):raise GameError("Серия не подходит этому жанру.")
         cost=energy_cost(p,f)
         if p["energy"]<cost: raise GameError("Недостаточно энергии.")
         if now-p["last_publish"]<PUBLISH_COOLDOWN: raise GameError(f"Следующий ролик через {math.ceil(PUBLISH_COOLDOWN-(now-p['last_publish']))} сек.")
@@ -773,6 +874,10 @@ def action(db,uid,p,data,now):
         trending=g["id"] in trend(now)
         boost=p["boost"]>0 or p["studio_boost"]>0
         target,viral,quality=make_reach(p,g,f,trending,boost,rng)
+        bonus=.04 if (idea["id"]=="challenge" and f["id"]=="short") or (idea["id"]=="guide" and f["id"]!="short") else 0
+        if (style["id"]=="dynamic" and f["id"]=="short") or (style["id"]=="story" and f["id"]!="short"):bonus+=.03
+        if sid:bonus+=min(.05,p["series"][sid]["episodes"]*.01)
+        target=min(MAX_VIEWS,max(15,round(target*(1+min(.10,bonus)))))
         recent=[v for v in p["posts"] if v["genre"]==g["id"]]
         recent_titles={v["title"] for v in recent[:9]}
         ideas=[t for t in g["titles"] if t not in recent_titles] or g["titles"]
@@ -783,7 +888,12 @@ def action(db,uid,p,data,now):
                target=target,conversion=min(.018,rng.uniform(.006,.018)*(1.12 if hired(p,"writer") else 1)),like_rate=rng.uniform(.025,.065),comment_rate=rng.uniform(.0015,.007),rpm=rng.uniform(25,65),
                growth_at=now,growth_base=0,initial_share=.035,reaction_views=0,reaction_base=dict(subs=0,likes=0,comments=0,revenue=0),
                views=0,subs=0,likes=0,comments=0,revenue=0,viral=viral,trending=trending,curve=3,promoted=False,quality=quality,reputation_done=False,notice_views=0,notice_viral=False)
+        v.update(idea=idea["id"],style=style["id"])
+        if sid:
+            p["series"][sid]["episodes"]+=1
+            v.update(series_id=sid,episode=p["series"][sid]["episodes"])
         p["posts"].insert(0,v)
+        season_score(db,uid,p,g["id"],now)
         p["genre_xp"][g["id"]]=p["genre_xp"].get(g["id"],0)+1
         register_brand_entry(p,v,now)
         if p["energy"]==100:p["energy_at"]=now
@@ -953,11 +1063,11 @@ def public_state(db,uid,p,now,message=""):
     week_place=db.execute("SELECT COUNT(*) FROM creators WHERE uid LIKE ? AND week_start=? AND week_league=? AND (week_views>? OR (week_views=? AND uid<?))",(scope,wk,league["id"],p["week_views"],p["week_views"],uid)).fetchone()[0]+1 if p["week_views"] else None
     return dict(player=safe,genres=GENRES,formats=[dict(f,energy=energy_cost(p,f),base_energy=f["energy"]) for f in FORMATS],gear=GEAR,stages=STAGES,ads=ADS,
                 trends=trend(now),ranking=rank,place=position,incoming=incoming,now=now,energy_period=ENERGY_PERIOD,
-                day_end=(int(now//86400)+1)*86400,milestones=MILESTONES,promotion=PROMOTION,version=9,notices=p.get("notices",[]),plaques=[dict(a,earned=p["subs"]>=a["minimum"]) for a in PLAQUES],event=public_event(p),message=message,demo=uid.startswith("demo:"),comments=COMMENTS,
+                day_end=(int(now//86400)+1)*86400,milestones=MILESTONES,promotion=PROMOTION,version=10,notices=p.get("notices",[]),plaques=[dict(a,earned=p["subs"]>=a["minimum"]) for a in PLAQUES],event=public_event(p),message=message,demo=uid.startswith("demo:"),comments=COMMENTS,
                 publish_wait=max(0,math.ceil(p["last_publish"]+PUBLISH_COOLDOWN-now)),trend_factor=TREND_FACTOR,boost_factor=BOOST_FACTOR,
                 promotion_factor=PROMOTE_FACTOR,battles=public_battles(db,uid,now),weekly=weekly,week_end=wk+604800,week_place=week_place,
                 specialties=[specialty(p,g["id"]) for g in GENRES],team=TEAM,studio_themes=STUDIO_THEMES,studio_rooms=STUDIO_ROOMS,
-                brand=public_brand(p,now),tournament=public_tournament(db,uid,now,p),weekly_goal=public_weekly_goal(db,uid,p,now))
+                ideas=IDEAS,styles=STYLES,series_catalog=SERIES,decor_items=DECOR,season=public_season(db,uid,p,now),brand=public_brand(p,now),tournament=public_tournament(db,uid,now,p),weekly_goal=public_weekly_goal(db,uid,p,now))
 
 class Handler(BaseHTTPRequestHandler):
     def log_message(self, fmt,*args):
@@ -978,7 +1088,7 @@ class Handler(BaseHTTPRequestHandler):
         if path in ("/","/index.html"):
             self.reply(200,(ROOT/"index.html").read_bytes(),"text/html; charset=utf-8")
         elif path=="/health":
-            self.reply(200,{"ok":True,"game":"blogger","version":9})
+            self.reply(200,{"ok":True,"game":"blogger","version":10})
         else:self.reply(404,{"error":"Не найдено"})
     def do_POST(self):
         if urlsplit(self.path).path!="/api/blogger":
