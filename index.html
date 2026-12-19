@@ -832,7 +832,7 @@ function campaignAdminPanel(d){
  '<div class="card"><div class="split"><h3>Активные и завершённые акции</h3><button class="link-btn" data-action="admin_reload">Обновить</button></div>'+
  (rows.length?rows.map(r=>'<article class="campaign-admin-row"><div class="split"><span class="campaign-tag">'+campaignKindName(r.kind)+'</span><span class="tiny '+(r.available?'campaign-reward':'')+'">'+(r.available?'Действует':!r.active?'Остановлена':'Завершена')+'</span></div><h3>'+esc(r.title)+'</h3>'+(r.code?'<code class="campaign-code">'+esc(r.code)+'</code>':'')+
  (r.kind!=='news'?'<div class="subtext">'+campaignReward(r.cash,r.energy)+(r.scaled&&r.cash?' + бонус за подписчиков':'')+'</div><div class="tiny">Получено: '+number(r.claims)+' / '+(r.max_claims?number(r.max_claims):'без лимита')+'</div>':'')+
- '<p class="tiny">До '+esc(campaignTime(r.expires))+'</p>'+(r.available?'<button class="secondary" data-action="admin_campaign_stop_preview" data-item="'+r.id+'">Остановить</button>':'')+'</article>').join(''):'<p class="tiny">Акций пока нет.</p>')+'</div><button class="secondary admin-wide" data-action="admin_logout">Выйти из админки</button>';
+ '<p class="tiny">До '+esc(campaignTime(r.expires))+'</p>'+(r.available?'<button class="secondary" data-action="admin_campaign_stop_preview" data-item="'+r.id+'">Остановить</button>':'')+'</article>').join(''):'<p class="tiny">Акций пока нет.</p>')+'</div><button class="secondary admin-wide" data-action="admin_logout">' +(vkAdminMode()?'Закрыть админку':'Выйти из админки')+'</button>';
 }
 function readCampaignDraft(){
  const value=k=>$('camp-'+k)?.value;
@@ -853,15 +853,19 @@ function prepareCampaign(){
  adminPending={cmd:'admin_campaign_create',args:{...d,kind:k,request_id:crypto.randomUUID()},label,reason:'Публикация акции для игроков ВК.'};drawAdmin();
 }
 
+function vkAdminMode(){return data?.admin===true&&data.admin_auth==='vk'}
 function showAdmin(){
  if(!data?.admin)return;
- modalOpen=false;setMode('admin');$('modal').classList.remove('hide');drawAdmin();
+ modalOpen=false;setMode('admin');$('modal').classList.remove('hide');
+ if(vkAdminMode())return adminFetch('admin_dashboard');
+ drawAdmin();
 }
 function resetAdmin(){adminGeneration++;adminKey='';adminData=null;adminSelected='';adminPending=null;adminBusy=false;adminSection='players';adminKind='promo';campaignDraft={}}
 function drawAdmin(){
  if(modalMode!=='admin')return;
  const d=adminData;const selected=d?.users.find(u=>u.id===adminSelected);
  const head='<div class="split"><h2 id="modal-title">Панель администратора</h2><button class="close" data-action="close" aria-label="Закрыть">✕</button></div>';
+ if(!d&&vkAdminMode()){$('modal-body').innerHTML=head+'<div class="card"><h3>'+ (adminBusy?'Проверяем доступ ВКонтакте…':'Вход через ВКонтакте')+'</h3><p class="subtext">'+(adminBusy?'':'Если панель не открылась, обнови доступ.')+'</p>'+(adminBusy?'':'<button class="primary admin-wide" data-action="admin_retry">Открыть админку</button>')+'</div>';return}
  if(!d){$('modal-body').innerHTML=head+'<div class="card"><h3>Вход владельца</h3><p class="subtext">Введи отдельный ключ администратора.</p><input id="admin-key" type="password" maxlength="512" autocomplete="off" placeholder="Ключ доступа"><button class="primary admin-wide" data-action="admin_login" '+(adminBusy?'disabled':'')+'>Войти</button></div>';return}
  if(adminSection==='campaigns'){$('modal-body').innerHTML=head+campaignAdminPanel(d);return}
  const stats=[['Игроков',d.players],['Блокировок',d.blocked],['Покупок',d.orders],['Голосов',d.votes]];
@@ -872,15 +876,15 @@ function drawAdmin(){
  (selected?'<div class="card admin-edit"><div class="split"><h3>Управление игроком</h3><a href="https://vk.com/id'+esc(selected.id.slice(3))+'" target="_blank" rel="noopener noreferrer">ВК ↗</a></div><strong>'+esc(selected.name)+' · '+esc(selected.id)+'</strong><div class="tiny">Баланс '+money(selected.cash)+' · '+number(selected.subs)+' подп. · '+number(selected.energy)+' эн.</div>'+
  (adminPending?'<div class="admin-confirm"><strong>Подтвердить операцию?</strong><p>'+esc(adminPending.label)+'</p><p class="tiny">'+esc(adminPending.reason)+'</p><div class="split"><button class="secondary" data-action="admin_cancel">Отмена</button><button class="primary" data-action="admin_confirm" '+(adminBusy?'disabled':'')+'>Подтвердить</button></div></div>':
  '<label class="tiny" for="admin-field">Что изменить</label><select id="admin-field"><option value="cash">Игровые рубли</option><option value="subs">Подписчики</option><option value="energy">Энергия</option></select><input id="admin-delta" type="number" step="1" placeholder="Количество: +500 или −500"><input id="admin-reason" maxlength="200" placeholder="Причина (обязательно)"><div class="split"><button class="secondary" data-action="admin_adjust">Изменить</button><button class="secondary" data-action="'+(selected.banned?'admin_unban':'admin_ban')+'">'+(selected.banned?'Разблокировать':'Заблокировать')+'</button></div>')+'</div>':'')+
- '<div class="card"><h3>Последние покупки</h3>'+ (d.purchases.length?d.purchases.map(o=>'<div class="admin-line"><b>'+esc(o.receiver)+' · '+esc(o.sku)+'</b><small>'+voteLabel(o.price)+' · '+(o.mode==='test'?'тест · ':'')+(o.state==='refunded'?'возврат':'подтверждено')+'</small></div>').join(''):'<p class="tiny">Покупок пока нет.</p>')+'</div><div class="card"><h3>Журнал действий</h3>'+(d.audit.length?d.audit.map(a=>'<div class="admin-line"><b>'+esc(a.operator)+' → '+esc(a.target)+'</b><small>'+esc(a.action)+' · '+esc(a.reason)+'</small><small>'+new Date(a.created*1000).toLocaleString('ru-RU')+'</small></div>').join(''):'<p class="tiny">Нет действий.</p>')+'</div><button class="secondary admin-wide" data-action="admin_logout">Выйти из админки</button>';
+ '<div class="card"><h3>Последние покупки</h3>'+ (d.purchases.length?d.purchases.map(o=>'<div class="admin-line"><b>'+esc(o.receiver)+' · '+esc(o.sku)+'</b><small>'+voteLabel(o.price)+' · '+(o.mode==='test'?'тест · ':'')+(o.state==='refunded'?'возврат':'подтверждено')+'</small></div>').join(''):'<p class="tiny">Покупок пока нет.</p>')+'</div><div class="card"><h3>Журнал действий</h3>'+(d.audit.length?d.audit.map(a=>'<div class="admin-line"><b>'+esc(a.operator)+' → '+esc(a.target)+'</b><small>'+esc(a.action)+' · '+esc(a.reason)+'</small><small>'+new Date(a.created*1000).toLocaleString('ru-RU')+'</small></div>').join(''):'<p class="tiny">Нет действий.</p>')+'</div><button class="secondary admin-wide" data-action="admin_logout">' +(vkAdminMode()?'Закрыть админку':'Выйти из админки')+'</button>';
 }
 async function adminFetch(cmd,extra={}){
- if(adminBusy||!adminKey)return false;
+ if(adminBusy||(!vkAdminMode()&&!adminKey))return false;
  const generation=adminGeneration;
- adminBusy=true;document.querySelectorAll('#modal-body [data-action^="admin_"]').forEach(x=>x.disabled=true);
+ adminBusy=true;if(vkAdminMode()&&!adminData)drawAdmin();document.querySelectorAll('#modal-body [data-action^="admin_"]').forEach(x=>x.disabled=true);
  const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),12000);
  try{
-  const res=await fetch('/api/blogger',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:cmd,launch,admin_key:adminKey,query:adminData?.query||'',page:adminData?.page||0,...extra}),signal:controller.signal});
+  const res=await fetch('/api/blogger',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:cmd,launch,...(vkAdminMode()?{}:{admin_key:adminKey}),query:adminData?.query||'',page:adminData?.page||0,...extra}),signal:controller.signal});
   const result=await res.json();
   if(generation!==adminGeneration)return false;
   if(!res.ok){if(res.status===403){toast(result.error||'Доступ запрещён.',true);resetAdmin();drawAdmin();return false}throw new Error(result.error||'Ошибка сервера')}
@@ -891,6 +895,7 @@ async function adminFetch(cmd,extra={}){
 async function adminClick(a,b){
  if(adminBusy)return;
  if(a==='admin_open'){showAdmin();return}
+ if(a==='admin_retry'&&vkAdminMode()){await adminFetch('admin_dashboard');return}
  if(a==='admin_login'){adminKey=$('admin-key').value;if(adminKey.length<20){toast('Проверь ключ доступа.',true);return}await adminFetch('admin_dashboard');return}
  if(a==='admin_logout'){resetAdmin();closeModal();return}
  if(a==='admin_section'){adminSection=b.dataset.item==='campaigns'?'campaigns':'players';adminSelected='';adminPending=null;drawAdmin();$('modal-body').scrollTop=0;return}

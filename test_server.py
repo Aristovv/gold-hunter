@@ -289,7 +289,7 @@ class GameTest(unittest.TestCase):
         s.refresh(self.p,self.now+2)
         self.assertTrue(self.p["notices"][0]["read"])
         state=s.public_state(self.db,self.uid,self.p,self.now)
-        self.assertEqual(state["version"],14)
+        self.assertEqual(state["version"],15)
         self.assertEqual(sum(a["earned"] for a in state["plaques"]),2)
 
     def test_v9_view_alerts_and_stable_comments(self):
@@ -890,8 +890,8 @@ class GameTest(unittest.TestCase):
 class PaymentAdminTest(unittest.TestCase):
     def setUp(self):
         GameTest.setUp(self)
-        self.config={k:getattr(s,k) for k in ("SECRET","ADMIN_IDS","ADMIN_KEY","PAYMENT_MODE","PAYMENT_SECRET","PAYMENT_TEST_IDS")}
-        s.SECRET="launch-test-secret";s.ADMIN_IDS=frozenset({self.uid});s.ADMIN_KEY="admin-test-key-at-least-20";s.PAYMENT_MODE="live";s.PAYMENT_SECRET="payment-secret-test";s.PAYMENT_TEST_IDS=frozenset({self.uid})
+        self.config={k:getattr(s,k) for k in ("SECRET","ADMIN_IDS","ADMIN_KEY","ADMIN_AUTH","PAYMENT_MODE","PAYMENT_SECRET","PAYMENT_TEST_IDS")}
+        s.SECRET="launch-test-secret";s.ADMIN_IDS=frozenset({self.uid});s.ADMIN_KEY="admin-test-key-at-least-20";s.ADMIN_AUTH="key";s.PAYMENT_MODE="live";s.PAYMENT_SECRET="payment-secret-test";s.PAYMENT_TEST_IDS=frozenset({self.uid})
 
     def tearDown(self):
         for k,v in self.config.items():setattr(s,k,v)
@@ -902,6 +902,25 @@ class PaymentAdminTest(unittest.TestCase):
         fields.update(params)
         fields["sig"]=hashlib.md5(("".join(k+"="+v for k,v in sorted(fields.items()))+s.PAYMENT_SECRET).encode()).hexdigest()
         return s.payment_callback(self.db,fields,self.now)
+
+    def test_vk_only_admin_requires_signed_allowlisted_identity(self):
+        s.ADMIN_AUTH="vk";s.ADMIN_KEY=""
+        fields={"vk_app_id":s.APP_ID,"vk_user_id":"100","vk_ts":str(self.now)}
+        signature=base64.urlsafe_b64encode(hmac.new(s.SECRET.encode(),urlencode(sorted(fields.items())).encode(),hashlib.sha256).digest()).decode().rstrip("=")
+        raw=urlencode(dict(fields,sign=signature))
+        uid=s.vk_identity(raw,self.now)
+        self.assertEqual(uid,self.uid)
+        self.assertTrue(s.admin_authorized(uid,None))
+        self.assertFalse(s.admin_authorized("vk:101",None))
+        self.assertFalse(s.admin_authorized("demo:100",None))
+        self.assertIsNone(s.vk_identity(raw.replace("vk_user_id=100","vk_user_id=101"),self.now))
+        self.assertIsNone(s.vk_identity(raw,self.now+86401))
+        state=s.public_state(self.db,self.uid,self.p,self.now)
+        self.assertTrue(state["admin"]);self.assertEqual(state["admin_auth"],"vk")
+        s.ADMIN_AUTH="key"
+        self.assertFalse(s.admin_authorized(self.uid,None))
+        s.ADMIN_AUTH="invalid"
+        self.assertFalse(s.admin_authorized(self.uid,None))
 
     def test_orders_replay_refund_and_debt(self):
         quote=self.callback(notification_type="get_item")

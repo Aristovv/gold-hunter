@@ -229,6 +229,8 @@ def vk_ids(value):
 
 ADMIN_IDS=vk_ids(os.environ.get("BLOGGER_ADMIN_IDS",""))
 ADMIN_KEY=os.environ.get("BLOGGER_ADMIN_KEY","")
+# Explicit operator opt-in: VK-only mode relies on verified launch signatures.
+ADMIN_AUTH=os.environ.get("BLOGGER_ADMIN_AUTH","key")
 PAYMENT_SECRET=os.environ.get("VK_PAYMENT_SECRET",SECRET)
 PAYMENT_MODE=os.environ.get("BLOGGER_PAYMENT_MODE","off")
 PAYMENT_TEST_IDS=vk_ids(os.environ.get("BLOGGER_PAYMENT_TEST_IDS",""))|ADMIN_IDS
@@ -249,10 +251,15 @@ DECOR.extend([
 ])
 
 def admin_available(uid):
-    return uid in ADMIN_IDS and bool(SECRET) and len(ADMIN_KEY)>=20
+    return isinstance(uid,str) and uid.startswith("vk:") and uid in ADMIN_IDS and bool(SECRET) and (ADMIN_AUTH=="vk" or (ADMIN_AUTH=="key" and len(ADMIN_KEY)>=20))
 
 def admin_authorized(uid,key):
-    return admin_available(uid) and isinstance(key,str) and len(key)<=512 and hmac.compare_digest(key.encode(),ADMIN_KEY.encode())
+    # Only call with identity(data), never a client-supplied profile ID.
+    if not admin_available(uid):return False
+    if ADMIN_AUTH=="vk":return True
+    if not isinstance(key,str) or len(key)>512:return False
+    try:return hmac.compare_digest(key.encode(),ADMIN_KEY.encode())
+    except UnicodeEncodeError:return False
 
 def banned(db,uid):
     return db.execute("SELECT 1 FROM admin_bans WHERE uid=?",(uid,)).fetchone() is not None
@@ -1564,9 +1571,9 @@ def public_state(db,uid,p,now,message=""):
         q=json.loads(r["data"])
         weekly.append(dict(id=r["uid"],name=q["name"],views=r["week_views"],mine=r["uid"]==uid,place=i,vip=bool(q.get("vip")),vk_profile=vk_profile(r["uid"],q.get("vk_profile"))))
     week_place=db.execute("SELECT COUNT(*) FROM creators WHERE uid LIKE ? AND week_start=? AND week_league=? AND (week_views>? OR (week_views=? AND uid<?))",(scope,wk,league["id"],p["week_views"],p["week_views"],uid)).fetchone()[0]+1 if p["week_views"] else None
-    return dict(player=safe,admin=admin_available(uid),donation=public_donation(db,uid,p),campaigns=public_campaigns(db,uid,p,now),genres=GENRES,formats=[dict(f,energy=energy_cost(p,f),base_energy=f["energy"]) for f in FORMATS],gear=GEAR,stages=STAGES,ads=ADS,
+    return dict(player=safe,admin=admin_available(uid),admin_auth=ADMIN_AUTH if admin_available(uid) else None,donation=public_donation(db,uid,p),campaigns=public_campaigns(db,uid,p,now),genres=GENRES,formats=[dict(f,energy=energy_cost(p,f),base_energy=f["energy"]) for f in FORMATS],gear=GEAR,stages=STAGES,ads=ADS,
                 trends=trend(now),ranking=rank,place=position,incoming=incoming,now=now,energy_period=ENERGY_PERIOD,
-                day_end=(int(now//86400)+1)*86400,milestones=MILESTONES,promotion=PROMOTION,version=14,cover_count=COVER_COUNT,notices=p.get("notices",[]),plaques=[dict(a,earned=a["id"] in p.get("plaques_seen",[]) or p["subs"]>=a["minimum"]) for a in PLAQUES],event=public_event(p),message=message,demo=uid.startswith("demo:"),comments=COMMENTS,
+                day_end=(int(now//86400)+1)*86400,milestones=MILESTONES,promotion=PROMOTION,version=15,cover_count=COVER_COUNT,notices=p.get("notices",[]),plaques=[dict(a,earned=a["id"] in p.get("plaques_seen",[]) or p["subs"]>=a["minimum"]) for a in PLAQUES],event=public_event(p),message=message,demo=uid.startswith("demo:"),comments=COMMENTS,
                 publish_wait=max(0,math.ceil(p["last_publish"]+PUBLISH_COOLDOWN-now)),trend_factor=TREND_FACTOR,boost_factor=BOOST_FACTOR,
                 promotion_factor=PROMOTE_FACTOR,battles=public_battles(db,uid,now),weekly=weekly,week_end=wk+604800,week_place=week_place,
                 specialties=[specialty(p,g["id"]) for g in GENRES],team=TEAM,studio_themes=STUDIO_THEMES,studio_rooms=STUDIO_ROOMS,
@@ -1591,7 +1598,7 @@ class Handler(BaseHTTPRequestHandler):
         if path in ("/","/index.html"):
             self.reply(200,(ROOT/"index.html").read_bytes(),"text/html; charset=utf-8")
         elif path=="/health":
-            self.reply(200,{"ok":True,"game":"blogger","version":14})
+            self.reply(200,{"ok":True,"game":"blogger","version":15})
         else:self.reply(404,{"error":"Не найдено"})
     def do_payment(self):
         try:

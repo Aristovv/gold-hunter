@@ -408,3 +408,24 @@ state.campaigns={enabled:false,news:[],gifts:[],history:[]};state.admin=false;
 vm.runInContext('tab="profile";render()',context);
 assert(!document.getElementById('main').innerHTML.includes('data-action="campaigns_open"'));
 console.log('Version 14 promotions, gifts and news render tests passed.');
+(async()=>{
+ state.version=15;state.admin=true;state.admin_auth='vk';
+ let requests=[];
+ context.fetch=async (url,options)=>{
+   requests.push(JSON.parse(options.body));
+   return {ok:true,json:async()=>({mode:'test',query:'',page:0,total:0,players:0,blocked:0,orders:0,votes:0,audit:[],purchases:[],users:[],campaigns:[]})};
+ };
+ await vm.runInContext('showAdmin()',context);
+ assert(document.getElementById('modal-body').innerHTML.includes('Игроки и донат'));
+ assert(!document.getElementById('modal-body').innerHTML.includes('id="admin-key"'));
+ assert.strictEqual(requests[0].action,'admin_dashboard');
+ assert(!('admin_key' in requests[0]));
+ vm.runInContext('closeModal()',context);
+ await vm.runInContext('showAdmin()',context);
+ assert.strictEqual(requests.length,2);
+ vm.runInContext('closeModal()',context);
+ state.admin=false;state.admin_auth=null;
+ await vm.runInContext('showAdmin()',context);
+ assert.strictEqual(requests.length,2);
+ console.log('Version 15 keyless VK admin render and request tests passed.');
+})().catch(err=>{console.error(err);process.exitCode=1});
