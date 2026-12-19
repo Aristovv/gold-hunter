@@ -22,7 +22,7 @@ APP_ID = os.environ.get("VK_APP_ID", "54946097")
 SECRET = os.environ.get("VK_APP_SECRET", "")
 GENRES = [
     dict(id="games", name="Игры", icon="🎮", color="#8954ed", titles=["Победа на последней секунде", "Проверяю странный игровой лайфхак", "Мой самый эпичный момент"]),
-    dict(id="life", name="Лайфстайл", icon="☀️", color="#ed9854", titles=["Один день из моей жизни", "Вещи, которые изменили мой день", "Мой новый челлендж"]),
+    dict(id="life", name="Лайфстайл", icon="☀️", color="#ef8d9f", titles=["Один день из моей жизни", "Вещи, которые изменили мой день", "Мой новый челлендж"]),
     dict(id="humor", name="Юмор", icon="😂", color="#e66e91", titles=["Когда всё пошло не по плану", "Узнаёшь себя?", "Самая неловкая история"]),
     dict(id="tech", name="Технологии", icon="⚡", color="#379dc5", titles=["Проверяю необычный гаджет", "Три полезных приложения", "Техника, которая удивляет"]),
     dict(id="sport", name="Спорт", icon="⚽", color="#39a77f", titles=["Повторяю легендарный финт", "Мой личный рекорд", "Тренировка за 30 секунд"]),
@@ -108,9 +108,9 @@ TEAM=[
     dict(id="producer",name="Продюсер",icon="broadcast",price=9500,followers=5000,desc="Примерно на 10% меньше энергии на съёмку"),
 ]
 STUDIO_THEMES=[
-    dict(id="midnight",name="Полночь",gear=0,color="#9170e8"),
+    dict(id="midnight",name="Полночь",gear=0,color="#47e0d1"),
     dict(id="neon",name="Неоновая",gear=2,color="#40d9b8"),
-    dict(id="warm",name="Тёплый свет",gear=4,color="#f3a761"),
+    dict(id="warm",name="Тёплый свет",gear=4,color="#ff8b89"),
     dict(id="loft",name="Лофт",gear=6,color="#d984a9"),
     dict(id="panorama",name="Панорама",gear=9,color="#71b8f5"),
 ]
@@ -122,13 +122,13 @@ BRAND_NAMES={
 }
 # Prizes grow with the size of the channel. The weekly league is locked for the whole week.
 LEAGUES=[
-    dict(id="rookie",name="Стартовая",minimum=0,prizes=[500,300,150],battle=500,color="#b7a9c5"),
-    dict(id="bronze",name="Бронзовая",minimum=100,prizes=[1500,900,450],battle=500,color="#d59d75"),
-    dict(id="silver",name="Серебряная",minimum=1000,prizes=[5000,3000,1500],battle=1500,color="#b6cee4"),
-    dict(id="gold",name="Золотая",minimum=10000,prizes=[18000,10800,5400],battle=4500,color="#ffd384"),
-    dict(id="platinum",name="Платиновая",minimum=100000,prizes=[65000,39000,19500],battle=15000,color="#87e0cb"),
-    dict(id="diamond",name="Алмазная",minimum=1000000,prizes=[250000,150000,75000],battle=50000,color="#8dd4ff"),
-    dict(id="legend",name="Легендарная",minimum=10000000,prizes=[1000000,600000,300000],battle=150000,color="#cba0ff"),
+    dict(id="rookie",name="Стартовая",minimum=0,prizes=[500,300,150],battle=500,color="#a5c1d5"),
+    dict(id="bronze",name="Бронзовая",minimum=100,prizes=[1500,900,450],battle=500,color="#f59fb2"),
+    dict(id="silver",name="Серебряная",minimum=1000,prizes=[5000,3000,1500],battle=1500,color="#94ccff"),
+    dict(id="gold",name="Золотая",minimum=10000,prizes=[18000,10800,5400],battle=4500,color="#72e2d5"),
+    dict(id="platinum",name="Платиновая",minimum=100000,prizes=[65000,39000,19500],battle=15000,color="#95efc7"),
+    dict(id="diamond",name="Алмазная",minimum=1000000,prizes=[250000,150000,75000],battle=50000,color="#a7c7ff"),
+    dict(id="legend",name="Легендарная",minimum=10000000,prizes=[1000000,600000,300000],battle=150000,color="#e0a4eb"),
 ]
 def league_for(subscribers):
     return next(l for l in reversed(LEAGUES) if subscribers>=l["minimum"])
@@ -890,7 +890,7 @@ def public_state(db,uid,p,now,message=""):
     week_place=db.execute("SELECT COUNT(*) FROM creators WHERE uid LIKE ? AND week_start=? AND week_league=? AND (week_views>? OR (week_views=? AND uid<?))",(scope,wk,league["id"],p["week_views"],p["week_views"],uid)).fetchone()[0]+1 if p["week_views"] else None
     return dict(player=safe,genres=GENRES,formats=[dict(f,energy=energy_cost(p,f),base_energy=f["energy"]) for f in FORMATS],gear=GEAR,stages=STAGES,ads=ADS,
                 trends=trend(now),ranking=rank,place=position,incoming=incoming,now=now,energy_period=ENERGY_PERIOD,
-                day_end=(int(now//86400)+1)*86400,milestones=MILESTONES,promotion=PROMOTION,version=7,event=public_event(p),message=message,demo=uid.startswith("demo:"),comments=COMMENTS,
+                day_end=(int(now//86400)+1)*86400,milestones=MILESTONES,promotion=PROMOTION,version=8,event=public_event(p),message=message,demo=uid.startswith("demo:"),comments=COMMENTS,
                 publish_wait=max(0,math.ceil(p["last_publish"]+PUBLISH_COOLDOWN-now)),trend_factor=TREND_FACTOR,boost_factor=BOOST_FACTOR,
                 promotion_factor=PROMOTE_FACTOR,battles=public_battles(db,uid,now),weekly=weekly,week_end=wk+604800,week_place=week_place,
                 specialties=[specialty(p,g["id"]) for g in GENRES],team=TEAM,studio_themes=STUDIO_THEMES,studio_rooms=STUDIO_ROOMS,
@@ -915,7 +915,7 @@ class Handler(BaseHTTPRequestHandler):
         if path in ("/","/index.html"):
             self.reply(200,(ROOT/"index.html").read_bytes(),"text/html; charset=utf-8")
         elif path=="/health":
-            self.reply(200,{"ok":True,"game":"blogger","version":7})
+            self.reply(200,{"ok":True,"game":"blogger","version":8})
         else:self.reply(404,{"error":"Не найдено"})
     def do_POST(self):
         if urlsplit(self.path).path!="/api/blogger":

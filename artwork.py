@@ -2,6 +2,7 @@
 from pathlib import Path
 from urllib.parse import quote
 import re
+import colorsys
 
 def scene(bg, accent, body):
     return f'''<svg xmlns="http://www.w3.org/2000/svg" width="320" height="200" viewBox="0 0 320 200">
@@ -55,7 +56,36 @@ GEAR.update({
 "global":gear("#9c854c",'<circle cx="40" cy="39" r="27" fill="#f5d894"/><ellipse cx="40" cy="39" rx="12" ry="27" fill="none" stroke="#a87e50"/><path d="M15 39h50M21 25h38M21 53h38" stroke="#a87e50"/><path d="M49 66l8-8 7 3 8-12" fill="none" stroke="#daffd0" stroke-width="5"/>'),
 })
 
-LOGO='''<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512"><defs><linearGradient id="g" x2="1" y2="1"><stop stop-color="#ad8bff"/><stop offset="1" stop-color="#552bd3"/></linearGradient></defs><rect width="512" height="512" rx="110" fill="url(#g)"/><circle cx="401" cy="99" r="110" fill="#fff" opacity=".08"/><rect x="84" y="106" width="344" height="300" rx="75" fill="#221b42" opacity=".3"/><path d="M181 164q-14-8-14 10v164q0 18 14 10l142-82q16-10 0-20z" fill="#f9f4ff"/><path d="m292 386 58-56 44 12 43-65m-5-7 6 7-2 24" fill="none" stroke="#8ef0c3" stroke-width="19" stroke-linecap="round" stroke-linejoin="round"/></svg>'''
+# v8: new palette, original sticker artwork and wide equipment showcases.
+def game_palette(svg):
+    def color(match):
+        h=match.group(0)
+        r,g,b=[int(h[i:i+2],16)/255 for i in (1,3,5)]
+        hue,l,sat=colorsys.rgb_to_hls(r,g,b)
+        degrees=hue*360
+        if 28<=degrees<=69 and sat>.28:
+            hue=(350 if l<.75 else 5)/360
+            sat=min(.82,sat*.83)
+        elif 241<=degrees<=292 and sat>.18:
+            hue=(213 if l<.48 else 186)/360
+            sat=min(.79,sat*.82)
+        elif 225<=degrees<=285 and l<.25:
+            hue=211/360
+            sat=max(.25,sat)
+        else:return h
+        return '#'+''.join(f'{round(x*255):02x}' for x in colorsys.hls_to_rgb(hue,l,sat))
+    return re.sub(r'#[0-9a-fA-F]{6}\b',color,svg)
+
+COVERS={k:game_palette(v) for k,v in COVERS.items()}
+GEAR={k:game_palette(v) for k,v in GEAR.items()}
+GEAR_COLORS=['#28576e','#355674','#445978','#2d626e','#315c82','#385d78','#3c5675','#38566f','#35647b','#365c78','#385875','#396f7b']
+def wide_gear(svg,index):
+    # Larger shop art; all the device strokes come from our original SVG assets.
+    body=svg[svg.index('<g stroke='):svg.rindex('</svg>')]
+    c=GEAR_COLORS[index]
+    return f"""<svg xmlns="http://www.w3.org/2000/svg" width="240" height="144" viewBox="0 0 240 144"><defs><linearGradient id="g" x2="1" y2="1"><stop stop-color="{c}"/><stop offset="1" stop-color="#132f47"/></linearGradient><radialGradient id="glow"><stop stop-color="#8ae7df" stop-opacity=".35"/><stop offset="1" stop-color="#8ae7df" stop-opacity="0"/></radialGradient></defs><rect width="240" height="144" fill="url(#g)"/><circle cx="120" cy="68" r="77" fill="url(#glow)"/><path d="M-15 119 207-5M9 144 248 10" stroke="#abd3e5" stroke-opacity=".09" stroke-width="2"/><ellipse cx="120" cy="117" rx="66" ry="15" fill="#122d42" opacity=".8"/><ellipse cx="120" cy="112" rx="58" ry="13" fill="#54798b" stroke="#83acb9" stroke-width="1.5"/><path d="M62 112q0 12 58 13t58-13" fill="#375d71" stroke="#7199aa" stroke-width="1.5"/><g transform="translate(67 7) scale(1.33)">{body}</g><g stroke="#c1fff4" stroke-width="2.1" stroke-linecap="round" opacity=".65"><path d="M42 66v10m-5-5h10M191 49v14m-7-7h14"/></g></svg>"""
+
+LOGO='''<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512"><defs><linearGradient id="g" x2="1" y2="1"><stop stop-color="#6ce2d7"/><stop offset="1" stop-color="#2687a7"/></linearGradient></defs><rect width="512" height="512" rx="112" fill="url(#g)"/><path d="M0 355 512 112v112L86 512H0Z" fill="#b9fff0" opacity=".12"/><rect x="76" y="115" width="360" height="278" rx="75" fill="#183c56" stroke="#a9f6ef" stroke-width="15"/><rect x="99" y="135" width="314" height="235" rx="55" fill="#24556e"/><path d="M210 180q-14-8-14 10v120q0 18 14 10l113-60q15-9 0-19Z" fill="#b7fff2"/><path d="M132 328h44" stroke="#80c7d7" stroke-width="12" stroke-linecap="round"/><circle cx="386" cy="165" r="19" fill="#ff91a2" stroke="#183c56" stroke-width="8"/><path d="M381 73v32m-16-16h32" stroke="#e0fff8" stroke-width="9" stroke-linecap="round"/></svg>'''
 
 def css_asset(svg):
     return "url(data:image/svg+xml,"+quote(svg,safe="")+")"
@@ -65,7 +95,7 @@ def build():
     s=path.read_text()
     s=re.sub(r':root\{--cover-games:url\(data:image/[^\n]+?\}\n','',s, count=1)
     s=re.sub(r'/\* ARTWORK START \*/.*?/\* ARTWORK END \*/\n','',s,flags=re.S)
-    artwork="/* ARTWORK START */\n:root{"+''.join(f'--cover-{k}:{css_asset(v)};' for k,v in COVERS.items())+''.join(f'--gear-{k}:{css_asset(v)};' for k,v in GEAR.items())+f'--brand-art:{css_asset(LOGO)};'+"}\n/* ARTWORK END */\n"
+    artwork="/* ARTWORK START */\n:root{"+''.join(f'--cover-{k}:{css_asset(v)};' for k,v in COVERS.items())+''.join(f'--gear-{k}:{css_asset(v)};' for k,v in GEAR.items())+''.join(f'--gear-wide-{k}:{css_asset(wide_gear(v,i))};' for i,(k,v) in enumerate(GEAR.items()))+f'--brand-art:{css_asset(LOGO)};'+"}\n/* ARTWORK END */\n"
     s=s.replace("</style>",artwork+"</style>")
     path.write_text(s)
     Path(__file__).with_name("blogger-icon.svg").write_text(LOGO)
