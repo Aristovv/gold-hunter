@@ -34,6 +34,94 @@ class GameTest(unittest.TestCase):
     def act(self,action,**kw):
         return s.action(self.db,self.uid,self.p,dict(action=action,**kw),self.now)
 
+    def test_v11_varied_but_bounded_reach(self):
+        self.p["subs"]=450
+        self.p["gear"]=2
+        rng=random.Random(920)
+        results=[s.make_reach(self.p,s.GENRES[0],s.FORMATS[0],False,False,rng) for _ in range(5000)]
+        counts={k:sum(r[2]==k for r in results) for k in ("weak","normal","good","viral")}
+        self.assertTrue(800<counts["weak"]<1400)
+        self.assertTrue(20<counts["viral"]<90)
+        self.assertLess(statistics.mean(r[0] for r in results),210)
+        self.assertLess(statistics.median(r[0] for r in results),200)
+        for pattern in s.GROWTH_CURVES:
+            shares=[s.distribution(x/100,pattern) for x in range(101)]
+            self.assertEqual(shares[0],0)
+            self.assertEqual(shares[-1],1)
+            self.assertEqual(shares,sorted(shares))
+        self.assertLess(s.distribution(.35,"late"),s.distribution(.35,"burst"))
+
+    def test_v11_hidden_outcome_and_immutable_brand_curve(self):
+        self.p.update(subs=1000,cash=3000)
+        s.refresh(self.p,self.now)
+        c=self.p["brand_contract"]
+        self.act("brand_accept",item=c["id"])
+        self.act("publish",genre=c["genre"],format="short")
+        v=self.p["posts"][0]
+        snap=c["entries"][0]
+        self.assertEqual(snap["growth_pattern"],v["growth_pattern"])
+        self.assertEqual(s.post_views_at(snap,self.now+900),s.post_views_at(v,self.now+900))
+        v["viral"]=True
+        v["notice_viral"]=False
+        state=s.public_state(self.db,self.uid,self.p,self.now)["player"]["posts"][0]
+        self.assertFalse(state["viral"])
+        self.assertEqual(state["momentum"],"testing")
+        self.assertNotIn("quality",state)
+        self.assertNotIn("growth_pattern",state)
+        self.assertNotIn("unsub_planned",state)
+        self.assertNotIn("fan_roster",state)
+        old_reach=s.post_views_at(snap,self.now+900)
+        self.act("promote",item=v["id"])
+        self.assertEqual(s.post_views_at(snap,self.now+900),old_reach)
+
+    def test_v11_unsubs_once_and_persistent_achievement(self):
+        self.p["subs"]=1000
+        self.act("publish",genre="games",format="short")
+        v=self.p["posts"][0]
+        v.update(quality="weak",unsub_planned=1,target=8,conversion=.006)
+        s.refresh(self.p,self.now+2700)
+        self.assertEqual(v["unsubs"],1)
+        self.assertEqual(self.p["subs"],999)
+        self.assertEqual(self.p["subs_peak"],1000)
+        self.assertEqual(self.p["unsubs"],1)
+        s.refresh(self.p,self.now+2800)
+        self.assertEqual(self.p["subs"],999)
+        self.assertEqual(self.p["unsubs"],1)
+        s.save_player(self.db,self.uid,self.p)
+        self.p=s.load_player(self.db,self.uid,self.now+2900)
+        s.refresh(self.p,self.now+2900)
+        self.assertEqual(self.p["unsubs"],1)
+        state=s.public_state(self.db,self.uid,self.p,self.now+2900)
+        self.assertTrue(next(x["earned"] for x in state["plaques"] if x["minimum"]==1000))
+        self.act("milestone",item="1000")
+        with self.assertRaises(s.GameError):self.act("milestone",item="1000")
+
+    def test_v11_old_posts_not_rewritten_and_fans_stable(self):
+        self.p["subs"]=150
+        self.act("publish",genre="games",format="short")
+        v=self.p["posts"][0]
+        v["comments"]=1
+        first=s.comment_entries(v)
+        v["comments"]=12
+        full=s.comment_entries(v)
+        self.assertEqual(first,full[:1])
+        self.assertEqual(len({x["text"] for x in full}),12)
+        self.assertEqual(len({x["name"] for x in full}),12)
+        self.assertEqual({x["name"] for x in full if x["kind"]=="fan"}&set(v["fan_roster"]),{x["name"] for x in full if x["kind"]=="fan"})
+        another=dict(v,id="different",comments=12)
+        real_fans={x["name"] for x in full if x["kind"]=="fan"}
+        another_fans={x["name"] for x in s.comment_entries(another) if x["kind"]=="fan"}
+        self.assertTrue(real_fans&another_fans)
+        old=dict(v);old.pop("audience_v11");old.pop("growth_pattern")
+        old["quality"]="weak";old["reputation_done"]=False
+        old["target"]=old["views"]
+        old_comments=s.comment_entries(old)
+        self.assertTrue(all("kind" not in x for x in old_comments))
+        old_subs=self.p["subs"]
+        s.finish_reputation(self.p,old,self.now+2700)
+        self.assertEqual(self.p["subs"],old_subs)
+        self.assertEqual(s.comment_entries(old),old_comments)
+
     def test_v10_legacy_and_cosmetics(self):
         for key in ("series","decor_owned","decor_equipped"):self.p.pop(key)
         before=(self.p["cash"],self.p["subs"],self.p["count"])
@@ -122,7 +210,7 @@ class GameTest(unittest.TestCase):
         s.refresh(self.p,self.now+2)
         self.assertTrue(self.p["notices"][0]["read"])
         state=s.public_state(self.db,self.uid,self.p,self.now)
-        self.assertEqual(state["version"],10)
+        self.assertEqual(state["version"],11)
         self.assertEqual(sum(a["earned"] for a in state["plaques"]),2)
 
     def test_v9_view_alerts_and_stable_comments(self):

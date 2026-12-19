@@ -255,3 +255,36 @@ assert(document.getElementById('main').innerHTML.includes('data-package="quick"'
 vm.runInContext('tab="profile";render()',context);
 assert(document.getElementById('main').innerHTML.includes('data-action="sound_toggle"'));
 console.log('Version 10 render tests passed.');
+state.version=11;
+state.player.subs_peak=1000000;state.player.subs=999;
+state.player.unsubs=3;
+const v11=state.player.posts[0];
+v11.audience_v11=true;v11.momentum='rising';v11.delivery_progress=57;v11.unsubs=4;v11.subs=2;
+v11.comment_entries=[{id:'one:0',name:'Пиксель',text:'Снова в числе первых!',kind:'fan',color:1},{id:'one:1',name:'Сова',text:'Не хватило объяснений.',kind:'critique',color:3}];
+vm.runInContext('closeModal();tab="video";render()',context);
+let output11=document.getElementById('main').innerHTML;
+assert(output11.includes('Охват ускорился'));
+assert(output11.includes('−2 подп.'));
+vm.runInContext('showDetails("one")',context);
+assert(document.getElementById('modal-body').innerHTML.includes('Постоянный зритель'));
+v11.delivery_progress=100;v11.momentum='finished';v11.quality='weak';v11.reputation_done=true;
+vm.runInContext('showDetails("one")',context);
+assert(document.getElementById('modal-body').innerHTML.includes('Отписались: 4'));
+vm.runInContext('closeModal();tab="home";render()',context);
+assert(document.getElementById('main').innerHTML.includes('Отписались за всё время: 3'));
+assert.strictEqual(vm.runInContext('sceneCareer()',context),5);
+const highScene=vm.runInContext('studioArt()',context);
+assert(highScene.includes('fill="#b8e4ff"'));
+assert(highScene.includes('fill="#54c8ae"')); // bought apparel is retained
+state.player.subs_peak=state.player.subs=0;
+assert.strictEqual(vm.runInContext('sceneCareer()',context),0);
+const lowScene=vm.runInContext('studioArt()',context);
+assert.notStrictEqual(highScene,lowScene);
+if(process.env.STUDIO_QA_DIR){
+  for(const subs of [0,100,1000,10000,100000,1000000]){
+    state.player.subs_peak=state.player.subs=subs;
+    state.player.gear=0;state.player.studio_theme='midnight';state.player.decor_equipped={};
+    fs.writeFileSync(process.env.STUDIO_QA_DIR+'/career-'+subs+'.svg',vm.runInContext('studioArt()',context));
+  }
+}
+console.log('Version 11 render tests passed.');

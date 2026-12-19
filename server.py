@@ -164,6 +164,37 @@ def battle_prizes(subscribers):
     return win,win*2//5,win//5
 
 QUALITY_DELTA={"weak":-2,"normal":0,"good":2,"viral":4}
+# All trajectories are monotone and reach the same precomputed organic target.
+# Existing publications without a trajectory keep the original curve.
+GROWTH_CURVES={
+    "steady":((0,0),(.10,.18),(.35,.47),(.65,.78),(1,1)),
+    "slow":((0,0),(.10,.07),(.30,.21),(.64,.57),(1,1)),
+    "burst":((0,0),(.10,.25),(.30,.63),(.65,.88),(1,1)),
+    "late":((0,0),(.10,.07),(.35,.19),(.52,.32),(.72,.79),(1,1)),
+    "wave":((0,0),(.10,.17),(.28,.28),(.48,.65),(.70,.73),(1,1)),
+}
+FAN_COMMENTS=["Я снова здесь!","Уже жду новый выпуск, как всегда.","Смотрю твой канал давно.","Радуюсь каждому новому видео.","Снова в числе первых!","Уже привык смотреть твои выпуски.","Не пропускаю ни одного ролика.","Ты заметно вырос с первых видео!"]
+CRITIC_COMMENTS=["В этот раз не зашло.","Раньше было интереснее.","Вступление слишком затянуто.","Не хватило объяснений.","Слишком быстро переключаются кадры.","Ждал немного другого.","Можно было сделать короче.","Этот выпуск не мой формат.","Звук хотелось бы почище.","Идея хорошая, но подача спорная.","Финал получился предсказуемым.","Не хватило оригинальности."]
+NEUTRAL_COMMENTS=["Увидел в рекомендациях.","Интересно, что будет в следующем выпуске.","А будет продолжение?","Сколько времени заняла съёмка?","Смотрю впервые.","Сохранил на потом.","Попалось случайно в ленте.","Какой формат будешь снимать дальше?"]
+VIRAL_COMMENTS=["Пришёл из рекомендаций!","Уже отправил друзьям.","Все обсуждают этот ролик!","Не ожидал, что так затянет.","Пересмотрел ещё раз.","Этот выпуск хочется переслать!"]
+def choose_trajectory(quality,fmt,rng):
+    if quality=="viral":return rng.choice(("late","late","wave","burst"))
+    if quality=="weak":return rng.choice(("slow","burst","slow"))
+    if fmt=="live":return rng.choice(("burst","steady","wave"))
+    return rng.choice(("steady","slow","burst","wave"))
+
+def audience_momentum(v,now):
+    if post_finished(v,now):return "finished"
+    x=max(0,(now-v.get("growth_at",v["at"]))/max(1,v["duration"]))
+    if x<.10:return "testing"
+    pattern=v.get("growth_pattern","steady")
+    if pattern=="late" and .52<=x<.72 or pattern=="wave" and .28<=x<.48:return "rising"
+    if pattern=="burst" and x>=.65 or x>=.82:return "slowing"
+    return "growing"
+
+def fan_roster(uid):
+    return random.Random("blogger-fans:"+uid).sample(COMMENT_NAMES,3)
+
 
 def specialty(p,gid):
     count=max(0,p.get("genre_xp",{}).get(gid,0))
@@ -237,6 +268,10 @@ def public_season(db,uid,p,now):
     place=db.execute("SELECT COUNT(*) FROM season_scores WHERE season=? AND league=? AND uid LIKE ? AND (points>? OR (points=? AND uid<?))",(sid,league["id"],scope,points,points,uid)).fetchone()[0]+1 if points else None
     return dict(id=sid,genre=season_genre(sid),ends=(sid+1)*SEASON_PERIOD,league=league["name"],points=points,day_count=row["day_count"] if row and row["day"]==day else 0,goals=goals,pending=pending,leaders=leaders,place=place)
 def career_init(p):
+    p.setdefault("unsubs",0)
+    # Previously earned rewards also establish a minimum historical career peak.
+    achieved=max([a["minimum"] for a in PLAQUES if a["id"] in p.get("plaques_seen",[])]+p.get("milestones",[])+[0])
+    p["subs_peak"]=max(p.get("subs_peak",0),p["subs"],achieved)
     p.setdefault("series",{})
     p.setdefault("decor_owned",[])
     p.setdefault("decor_equipped",{})
@@ -251,7 +286,7 @@ def career_init(p):
     p.setdefault("tournament_medals",{"1":0,"2":0,"3":0})
     p.setdefault("notices",[])
     # Existing subscribers already qualify for plaques; do not generate old alerts on migration.
-    p.setdefault("plaques_seen",[a["id"] for a in PLAQUES if p["subs"]>=a["minimum"]])
+    p.setdefault("plaques_seen",[a["id"] for a in PLAQUES if p["subs_peak"]>=a["minimum"]])
 
 def add_notice(p,kind,title,body,now,post=None):
     item=dict(id=uuid.uuid4().hex[:12],kind=kind,title=title,body=body,at=int(now),read=False)
@@ -276,7 +311,7 @@ def check_video_notices(p,v,now):
 def check_plaques(p,now):
     seen=p["plaques_seen"]
     for a in PLAQUES:
-        if p["subs"]>=a["minimum"] and a["id"] not in seen:
+        if p["subs_peak"]>=a["minimum"] and a["id"] not in seen:
             seen.append(a["id"])
             add_notice(p,"award","Новая награда: "+a["name"],str(a["minimum"])+" подписчиков · награда уже в студии",now)
 
@@ -287,6 +322,13 @@ def finish_reputation(p,v,now):
     p["reputation"]=max(0,min(100,old+QUALITY_DELTA[v["quality"]]))
     v["reputation_change"]=p["reputation"]-old
     v["reputation_done"]=True
+    if v.get("audience_v11"):
+        # A weak new video may lose a few existing subscribers, once at completion.
+        # No retroactive churn, no losses for small channels, no negative balance.
+        lost=min(p["subs"],max(0,v.get("unsub_planned",0))) if v["quality"]=="weak" else 0
+        v["unsubs"]=lost
+        p["subs"]-=lost
+        p["unsubs"]+=lost
 
 def brand_progress(c,now):
     entries=c.get("entries",[])
@@ -324,6 +366,7 @@ def register_brand_entry(p,v,now):
     if not c or c["status"]!="active" or now>=c["ends"] or v["genre"]!=c["genre"] or len(c["entries"])>=c["max_entries"]:return
     # Immutable snapshot: paid promotion and history truncation do not change contract reach.
     c["entries"].append({k:v[k] for k in ("id","at","growth_at","duration","growth_base","initial_share","target")})
+    c["entries"][-1]["growth_pattern"]=v.get("growth_pattern","steady")
 
 def public_brand(p,now):
     c=p.get("brand_contract")
@@ -501,9 +544,9 @@ def week_start(now):
     day=int(now//86400)
     return (day-(day+3)%7)*86400  # Monday 00:00 UTC
 
-def distribution(x):
+def distribution(x,pattern="steady"):
     x=max(0.0,min(1.0,x))
-    points=((0,0),(.10,.18),(.35,.47),(.65,.78),(1,1))
+    points=GROWTH_CURVES.get(pattern,GROWTH_CURVES["steady"])
     for (a,y),(b,z) in zip(points,points[1:]):
         if x<=b:return y+(z-y)*(x-a)/(b-a)
     return 1.0
@@ -516,7 +559,7 @@ def post_views_at(v,now):
     if post_finished(v,now):return v["target"]
     x=(now-v["growth_at"])/max(1,v["duration"])
     initial=v.get("initial_share",0)
-    portion=initial+(1-initial)*distribution(x)
+    portion=initial+(1-initial)*distribution(x,v.get("growth_pattern","steady"))
     return min(v["target"],v["growth_base"]+max(1 if initial>0 else 0,int((v["target"]-v["growth_base"])*portion)))
 
 def make_reach(p,g,f,trending,boost,rng):
@@ -527,11 +570,13 @@ def make_reach(p,g,f,trending,boost,rng):
     fatigue=max(.55, .90**max(0,p["daily_count"]-3))
     skill=specialty(p,g["id"])
     advantage=min(6,skill["level"]-1+(2 if hired(p,"editor") else 0))
-    viral=rng.choices([.6,1,1.55,3.5],[18-advantage,68,13+advantage,1])[0]
-    quality="weak" if viral<1 else "viral" if viral>=3.5 else "good" if viral>1 else "normal"
+    # More variation, not faster average growth: ~1.01x base expected reach at level 1,
+    # with a 1% rare breakout, weak results, and ordinary uploads.
+    viral=rng.choices([.30,.65,.98,1.65,5.0],[6,16-advantage,65,12+advantage,1])[0]
+    quality="weak" if viral<.8 else "viral" if viral>=5 else "good" if viral>1 else "normal"
     career_multiplier=min(1.25,max(.9,.9+.002*p.get("reputation",50))*(1+skill["bonus"]/100)*(1.05 if hired(p,"editor") else 1))
     target=round((discovery+followers)*career_multiplier*fatigue*(TREND_FACTOR if trending else 1)*(BOOST_FACTOR if boost else 1)*rng.uniform(.8,1.25)*viral)
-    return max(15,min(MAX_VIEWS,target)),viral>=3.5,quality
+    return max(8,min(MAX_VIEWS,target)),viral>=5,quality
 
 def migrate_video(v,now):
     if v.get("curve")==3:return
@@ -598,6 +643,7 @@ def refresh(p, now):
             if key=="revenue":p["cash"]+=delta
             if key=="views" and not v.get("legacy_balance") and v["at"]>=current_week:
                 p["week_views"]+=delta
+        p["subs_peak"]=max(p["subs_peak"],p["subs"])
         finish_reputation(p,v,now)
         check_video_notices(p,v,now)
     check_plaques(p,now)
@@ -877,18 +923,26 @@ def action(db,uid,p,data,now):
         bonus=.04 if (idea["id"]=="challenge" and f["id"]=="short") or (idea["id"]=="guide" and f["id"]!="short") else 0
         if (style["id"]=="dynamic" and f["id"]=="short") or (style["id"]=="story" and f["id"]!="short"):bonus+=.03
         if sid:bonus+=min(.05,p["series"][sid]["episodes"]*.01)
-        target=min(MAX_VIEWS,max(15,round(target*(1+min(.10,bonus)))))
+        target=min(MAX_VIEWS,max(8,round(target*(1+min(.10,bonus)))))
         recent=[v for v in p["posts"] if v["genre"]==g["id"]]
         recent_titles={v["title"] for v in recent[:9]}
         ideas=[t for t in g["titles"] if t not in recent_titles] or g["titles"]
         # Choose an illustration unused in the last four publications of this genre.
         recent_covers={cover_variant(v) for v in recent[:COVER_COUNT-1]}
         cover=rng.choice([i for i in range(COVER_COUNT) if i not in recent_covers])
+        # Quality affects the kind of reaction, not just the number of views.
+        conversion_range={"weak":(.006,.010),"normal":(.007,.015),"good":(.010,.018),"viral":(.006,.014)}[quality]
+        like_range={"weak":(.018,.035),"normal":(.025,.060),"good":(.045,.065),"viral":(.027,.065)}[quality]
         v=dict(id=uuid.uuid4().hex[:12],genre=g["id"],format=f["id"],title=rng.choice(ideas),cover=cover,at=now,duration=f["duration"],
-               target=target,conversion=min(.018,rng.uniform(.006,.018)*(1.12 if hired(p,"writer") else 1)),like_rate=rng.uniform(.025,.065),comment_rate=rng.uniform(.0015,.007),rpm=rng.uniform(25,65),
+               target=target,conversion=min(.018,rng.uniform(*conversion_range)*(1.12 if hired(p,"writer") else 1)),like_rate=rng.uniform(*like_range),comment_rate=rng.uniform(.0015,.007),rpm=rng.uniform(25,65),
                growth_at=now,growth_base=0,initial_share=.035,reaction_views=0,reaction_base=dict(subs=0,likes=0,comments=0,revenue=0),
                views=0,subs=0,likes=0,comments=0,revenue=0,viral=viral,trending=trending,curve=3,promoted=False,quality=quality,reputation_done=False,notice_views=0,notice_viral=False)
-        v.update(idea=idea["id"],style=style["id"])
+        # Hidden outcome and churn are fixed at publication, independent of polling.
+        cap=min(500,max(1,p["subs"]//5000)) if p["subs"]>=500 and quality=="weak" else 0
+        v.update(idea=idea["id"],style=style["id"],audience_v11=True,
+                 growth_pattern=choose_trajectory(quality,f["id"],rng),
+                 fan_roster=fan_roster(uid) if p["subs"]>=100 else [],
+                 unsub_planned=rng.randint(0,cap) if cap else 0,unsubs=0)
         if sid:
             p["series"][sid]["episodes"]+=1
             v.update(series_id=sid,episode=p["series"][sid]["episodes"])
@@ -937,7 +991,7 @@ def action(db,uid,p,data,now):
     if cmd=="milestone":
         key=data.get("item")
         goal=next((x for x in MILESTONES if str(x[0])==key),None)
-        if not goal or p["subs"]<goal[0] or goal[0] in p["milestones"]:
+        if not goal or max(p["subs"],p.get("subs_peak",0))<goal[0] or goal[0] in p["milestones"]:
             raise GameError("Достижение ещё недоступно или уже получено.")
         p["milestones"].append(goal[0])
         p["cash"]+=goal[1]
@@ -1017,6 +1071,39 @@ def comment_entries(v):
     count=min(12,max(0,int(v["comments"])))
     if not count:return []
     rng=random.Random(v["id"])
+    if v.get("audience_v11"):
+        # Build a deterministic prefix regardless of current view count. Regulars
+        # are fictional channel-specific viewers, not additional subscriptions.
+        regulars=list(v.get("fan_roster",[]))
+        names=[n for n in COMMENT_NAMES if n not in regulars];rng.shuffle(names)
+        generic=list(dict.fromkeys(GENRE_COMMENTS.get(v["genre"],[])+COMMENTS+COMMENT_EXTRA+NEUTRAL_COMMENTS));rng.shuffle(generic)
+        neutral=NEUTRAL_COMMENTS[:];rng.shuffle(neutral)
+        critical=CRITIC_COMMENTS[:];rng.shuffle(critical)
+        fans=FAN_COMMENTS[:];rng.shuffle(fans)
+        hype=VIRAL_COMMENTS[:];rng.shuffle(hype)
+        used=set();result=[]
+        # A returning viewer appears in a different early position on each video.
+        first_regular=rng.randrange(3)
+        regular_positions={first_regular:regulars[0]} if regulars else {}
+        if len(regulars)>1:regular_positions[7]=regulars[1]
+        if len(regulars)>2 and rng.random()<.5:regular_positions[10]=regulars[2]
+        quality=v.get("quality","normal")
+        for i in range(count):
+            if i in regular_positions:
+                name=regular_positions[i];kind="fan";pool=fans
+            else:
+                name=names.pop()
+                chance=rng.random()
+                if chance<(.43 if quality=="weak" else .13):kind="critique";pool=critical
+                elif quality=="viral" and chance>.52:kind="positive";pool=hype
+                elif chance<.36:kind="neutral";pool=neutral
+                else:kind="positive";pool=generic
+            phrase=next((x for x in pool if x not in used),None)
+            if phrase is None:phrase=next(x for x in generic+neutral+critical+fans+hype if x not in used)
+            used.add(phrase)
+            color=int(hashlib.sha256(name.encode()).hexdigest()[:4],16)%5
+            result.append(dict(id=f'{v["id"]}:{i}',name=name,text=phrase,color=color,kind=kind))
+        return result
     # Stable prefix: new comments never replace an earlier generated comment.
     choices=list(dict.fromkeys(GENRE_COMMENTS.get(v["genre"],[])+COMMENTS+COMMENT_EXTRA))
     rng.shuffle(choices)
@@ -1050,9 +1137,11 @@ def public_state(db,uid,p,now,message=""):
     safe=dict(p)
     safe["vk_profile"]=vk_profile(uid,p.get("vk_profile"))
     for key in ("studio_event","last_event_kind","event_day","event_count","brand_contract","brand_day","plaques_seen","notices"):safe.pop(key,None)
-    hidden={"target","conversion","like_rate","comment_rate","rpm","reaction_base","reaction_views","growth_base","initial_share","notice_views","notice_viral"}
+    hidden={"target","conversion","like_rate","comment_rate","rpm","reaction_base","reaction_views","growth_base","initial_share","notice_views","notice_viral","growth_pattern","fan_roster","unsub_planned"}
     safe["posts"]=[dict({k:v for k,v in item.items() if k not in hidden and (k!="quality" or item.get("reputation_done"))},cover=cover_variant(item),comment_preview=video_comments(item),comment_entries=comment_entries(item),
-                         delivery_progress=100 if post_finished(item,now) else min(99,round(100*item["views"]/max(1,item["target"]))),
+                         viral=bool(item.get("viral") and (not item.get("audience_v11") or item.get("notice_viral") or post_finished(item,now))),
+                         momentum=audience_momentum(item,now) if item.get("audience_v11") else None,
+                         delivery_progress=100 if post_finished(item,now) else (min(99,max(0,round(100*(now-item.get("growth_at",item["at"]))/max(1,item["duration"])))) if item.get("audience_v11") else min(99,round(100*item["views"]/max(1,item["target"])))) ,
                          can_promote=not item.get("promoted") and not post_finished(item,now) and item["target"]<MAX_VIEWS) for item in p["posts"]]
     wk=week_start(now)
     weekly=[]
@@ -1063,7 +1152,7 @@ def public_state(db,uid,p,now,message=""):
     week_place=db.execute("SELECT COUNT(*) FROM creators WHERE uid LIKE ? AND week_start=? AND week_league=? AND (week_views>? OR (week_views=? AND uid<?))",(scope,wk,league["id"],p["week_views"],p["week_views"],uid)).fetchone()[0]+1 if p["week_views"] else None
     return dict(player=safe,genres=GENRES,formats=[dict(f,energy=energy_cost(p,f),base_energy=f["energy"]) for f in FORMATS],gear=GEAR,stages=STAGES,ads=ADS,
                 trends=trend(now),ranking=rank,place=position,incoming=incoming,now=now,energy_period=ENERGY_PERIOD,
-                day_end=(int(now//86400)+1)*86400,milestones=MILESTONES,promotion=PROMOTION,version=10,notices=p.get("notices",[]),plaques=[dict(a,earned=p["subs"]>=a["minimum"]) for a in PLAQUES],event=public_event(p),message=message,demo=uid.startswith("demo:"),comments=COMMENTS,
+                day_end=(int(now//86400)+1)*86400,milestones=MILESTONES,promotion=PROMOTION,version=11,notices=p.get("notices",[]),plaques=[dict(a,earned=a["id"] in p.get("plaques_seen",[]) or p["subs"]>=a["minimum"]) for a in PLAQUES],event=public_event(p),message=message,demo=uid.startswith("demo:"),comments=COMMENTS,
                 publish_wait=max(0,math.ceil(p["last_publish"]+PUBLISH_COOLDOWN-now)),trend_factor=TREND_FACTOR,boost_factor=BOOST_FACTOR,
                 promotion_factor=PROMOTE_FACTOR,battles=public_battles(db,uid,now),weekly=weekly,week_end=wk+604800,week_place=week_place,
                 specialties=[specialty(p,g["id"]) for g in GENRES],team=TEAM,studio_themes=STUDIO_THEMES,studio_rooms=STUDIO_ROOMS,
@@ -1088,7 +1177,7 @@ class Handler(BaseHTTPRequestHandler):
         if path in ("/","/index.html"):
             self.reply(200,(ROOT/"index.html").read_bytes(),"text/html; charset=utf-8")
         elif path=="/health":
-            self.reply(200,{"ok":True,"game":"blogger","version":10})
+            self.reply(200,{"ok":True,"game":"blogger","version":11})
         else:self.reply(404,{"error":"Не найдено"})
     def do_POST(self):
         if urlsplit(self.path).path!="/api/blogger":
