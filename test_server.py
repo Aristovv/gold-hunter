@@ -156,4 +156,55 @@ class GameTest(unittest.TestCase):
         s.refresh(self.p,self.now+30)
         self.assertEqual(self.p["cash"],548)
 
+    def test_studio_events_fixed_rewards_and_no_double_claim(self):
+        self.p["count"]=2
+        s.refresh(self.p,self.now)
+        e=s.public_event(self.p)
+        self.assertIsNotNone(e)
+        option=e["options"][0]
+        oldcash=self.p["cash"]
+        oldenergy=self.p["energy"]
+        self.act("event",item=e["id"],option=option["id"])
+        self.assertEqual(self.p["cash"],oldcash+option["cash"])
+        self.assertEqual(self.p["energy"],oldenergy-option["energy"])
+        self.assertEqual(self.p["studio_boost"],option["boost"])
+        self.assertEqual(self.p["events_done"],1)
+        with self.assertRaises(s.GameError):self.act("event",item=e["id"],option=option["id"])
+        s.refresh(self.p,self.now+5)
+        self.assertIsNone(self.p["studio_event"])
+        self.p["count"]+=3
+        s.refresh(self.p,self.now+6)
+        next_event=s.public_event(self.p)
+        self.assertIsNotNone(next_event)
+        self.assertNotEqual(next_event["id"],e["id"])
+        self.act("skip_event",item=next_event["id"])
+        s.refresh(self.p,self.now+7)
+        self.assertIsNone(self.p["studio_event"])
+
+    def test_studio_events_reject_forgery_and_low_energy(self):
+        self.p["count"]=2
+        s.refresh(self.p,self.now)
+        e=s.public_event(self.p)
+        option=e["options"][0]
+        self.p["energy"]=0
+        with self.assertRaises(s.GameError):self.act("event",item=e["id"],option=option["id"])
+        with self.assertRaises(s.GameError):self.act("event",item=e["id"],option="forged")
+        self.assertEqual(self.p["cash"],500)
+        self.assertEqual(self.p["events_done"],0)
+
+    def test_varied_cover_and_title_and_studio_boost(self):
+        self.p["studio_boost"]=2
+        self.act("publish",genre="sport",format="short")
+        first=self.p["posts"][0]
+        self.assertEqual(self.p["studio_boost"],1)
+        self.now+=6
+        self.act("publish",genre="sport",format="short")
+        second=self.p["posts"][0]
+        self.assertNotEqual(first["title"],second["title"])
+        self.assertNotEqual(first["cover"],second["cover"])
+        self.assertEqual(self.p["studio_boost"],0)
+        self.assertEqual(len(s.GEAR),12)
+        self.assertEqual(len(s.STAGES),14)
+        self.assertEqual(s.cover_variant({"id":"legacy"}),s.cover_variant({"id":"legacy"}))
+
 if __name__=="__main__":unittest.main()

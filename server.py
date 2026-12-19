@@ -26,6 +26,17 @@ GENRES = [
     dict(id="sport", name="Спорт", icon="⚽", color="#39a77f", titles=["Повторяю легендарный финт", "Мой личный рекорд", "Тренировка за 30 секунд"]),
     dict(id="food", name="Еда", icon="🍜", color="#d85e51", titles=["Готовлю за пять минут", "Проверяю популярный рецепт", "Дегустация вслепую"]),
 ]
+# Original video ideas: avoid recent repetitions in the same genre.
+EXTRA_TITLES = {
+    "games": ["Дошёл до финального босса","Сыграл без единой ошибки","Мой рекорд за одну попытку","Собираю идеальную команду","Тестирую новый режим","Самый странный игровой момент","Проверяю легендарную тактику","Играю с неожиданным ограничением","Топ секретов новичка"],
+    "life": ["Утро без телефона","Моя уютная рабочая зона","Неделя нового режима","Как я планирую день","Маленькие радости большого города","Навожу порядок в студии","Пробую новое хобби","Влог из необычного места","Что изменилось за месяц"],
+    "humor": ["Типичный понедельник","Тот самый друг в компании","Попробуй не засмеяться","Ожидание против реальности","Когда решил стать блогером","История, в которую никто не верит","Повторяю забавный тренд","Импровизация за минуту","Самая неожиданная развязка"],
+    "tech": ["Сравниваю бюджетные гаджеты","Мой рабочий сетап","Умный дом за пять минут","Тест необычного микрофона","Гаджеты, о которых мало знают","Проверка скорости смартфона","Настраиваю свет для видео","Тест камеры в темноте","Полезный цифровой лайфхак"],
+    "sport": ["Проверяю точность удара","Три упражнения на каждый день","Футбольный челлендж","Пробую новый вид спорта","Путь к личному рекорду","Тренируюсь вместе с командой","Повторяю красивый гол","День на спортивной площадке","Разбираю технику финта"],
+    "food": ["Ужин из трёх ингредиентов","Пробую необычный десерт","Готовлю идеальный завтрак","Сравниваю два рецепта","Мой секрет вкусного соуса","Блюдо за десять минут","Домашнее кафе","Новый рецепт лапши","Дегустация уличной еды"],
+}
+for _g in GENRES:
+    _g["titles"] += EXTRA_TITLES[_g["id"]]
 FORMATS = [
     dict(id="short", name="Короткий ролик", energy=10, factor=1.0, duration=180),
     dict(id="video", name="Большое видео", energy=25, factor=3.1, duration=480),
@@ -39,8 +50,13 @@ GEAR = [
     dict(id="setup", name="Монтажная студия", icon="🖥️", price=42000, factor=4.1, desc="Монтаж без ограничений"),
     dict(id="studio", name="Собственная студия", icon="🎬", price=180000, factor=6.5, desc="Контент нового уровня"),
     dict(id="team", name="Продакшн-команда", icon="🏆", price=950000, factor=10.0, desc="Масштаб большого канала"),
+    dict(id="sound", name="Звукозаписывающая студия", icon="🎧", price=3200000, factor=15.0, desc="Звук студийного качества"),
+    dict(id="broadcast", name="Вещательный комплекс", icon="📡", price=9900000, factor=23.0, desc="Профессиональное вещание"),
+    dict(id="network", name="Сеть студий", icon="🖥️", price=28000000, factor=35.0, desc="Несколько команд и площадок"),
+    dict(id="media", name="Медиацентр", icon="🏢", price=85000000, factor=52.0, desc="Собственная медиаимперия"),
+    dict(id="global", name="Мировой продакшн", icon="🌐", price=240000000, factor=75.0, desc="Контент международного масштаба"),
 ]
-STAGES = [(0,"Новичок"),(1000,"Микроблогер"),(10000,"Перспективный автор"),(100000,"Звезда интернета"),(1000000,"Миллионник"),(10000000,"Суперзвезда"),(100000000,"Легенда")]
+STAGES = [(0,"Новичок"),(100,"Первые фанаты"),(500,"Растущий автор"),(1000,"Микроблогер"),(5000,"Популярный автор"),(10000,"Перспективный автор"),(50000,"Лидер трендов"),(100000,"Звезда интернета"),(500000,"Медиа-звезда"),(1000000,"Миллионник"),(5000000,"Топ-блогер"),(10000000,"Суперзвезда"),(50000000,"Мировая звезда"),(100000000,"Легенда")]
 ADS = [
     dict(id="starter", name="Локальный бренд", followers=100, reward=300),
     dict(id="brand", name="Рекламная интеграция", followers=1000, reward=2200),
@@ -48,8 +64,31 @@ ADS = [
     dict(id="premium", name="Амбассадор бренда", followers=100000, reward=100000),
     dict(id="global", name="Мировой бренд", followers=1000000, reward=750000),
 ]
-COMMENTS = ["Жду следующий ролик!", "Это заслуживает больше просмотров", "Уже подписался!", "Вот это контент!", "Наконец-то нашёл интересный канал", "Продолжай в том же духе!"]
-MILESTONES = [(10,100),(100,400),(1000,1500),(10000,10000),(100000,65000),(1000000,400000),(10000000,2500000),(100000000,15000000)]
+COMMENTS = ["Жду следующий ролик!", "Это заслуживает больше просмотров", "Уже подписался!", "Вот это контент!", "Наконец-то нашёл интересный канал", "Продолжай в том же духе!", "Классный монтаж!", "Смотрю не в первый раз", "Хочу вторую часть", "Очень понравилась подача"]
+GENRE_COMMENTS = {
+    "games": ["Как ты это сделал?", "Попробую эту тактику!", "Пора побить этот рекорд!", "Жду следующий игровой челлендж", "Вот это финал!"],
+    "life": ["Захотелось тоже попробовать", "Очень уютная атмосфера", "Сними ещё влог!", "Спасибо за идею", "У тебя классные планы"],
+    "humor": ["Пересматриваю и смеюсь", "Это буквально моя жизнь", "Вот это развязка!", "Отправлю другу", "Мне нужна вторая часть"],
+    "tech": ["Хорошо объяснил!", "А можно сравнение с другой моделью?", "Уже хочу проверить этот лайфхак", "Интересный обзор", "Спасибо за подробности"],
+    "sport": ["Попробую на тренировке!", "Отличный финт", "Вот это техника!", "Давай ещё челлендж", "Новый личный рекорд скоро!"],
+    "food": ["Выглядит аппетитно!", "Сохраняю рецепт", "А если добавить другой соус?", "Приготовлю на выходных", "Жду следующую дегустацию"],
+}
+MILESTONES = [(10,100),(100,400),(500,800),(1000,1500),(5000,4500),(10000,10000),(50000,32000),(100000,65000),(500000,200000),(1000000,400000),(5000000,1200000),(10000000,2500000),(50000000,8000000),(100000000,15000000)]
+# Small fictional studio events. Each option has a fixed visible reward and energy cost.
+EVENTS = [
+ dict(id="interview",title="Приглашение на интервью",genre="life",desc="Редакция игрового журнала предлагает рассказать о твоём канале.",
+      options=[dict(id="talk",title="Дать интервью",energy=8,cash=1,boost=0),dict(id="clip",title="Снять совместный клип",energy=12,cash=0,boost=2)]),
+ dict(id="sponsor",title="Предложение от бренда",genre="tech",desc="Вымышленный партнёр предлагает подготовить рекламный материал.",
+      options=[dict(id="ad",title="Записать интеграцию",energy=12,cash=2,boost=0),dict(id="review",title="Сделать творческий обзор",energy=6,cash=0,boost=1)]),
+ dict(id="challenge",title="Творческий челлендж",genre="games",desc="Организаторы игровой площадки зовут тебя на челлендж.",
+      options=[dict(id="entry",title="Принять участие",energy=10,cash=1,boost=1),dict(id="teaser",title="Записать тизер",energy=0,cash=0,boost=1)]),
+ dict(id="collab",title="Гость в студии",genre="humor",desc="Вымышленный автор предлагает совместный выпуск. Это отдельное игровое событие.",
+      options=[dict(id="full",title="Записать большой выпуск",energy=15,cash=1,boost=2),dict(id="short",title="Снять короткий ролик",energy=0,cash=0,boost=1)]),
+ dict(id="festival",title="Фестиваль авторов",genre="sport",desc="Твою студию пригласили на игровую выставку блогеров.",
+      options=[dict(id="stage",title="Выступить на сцене",energy=15,cash=2,boost=1),dict(id="meet",title="Познакомиться с авторами",energy=0,cash=0,boost=1)]),
+ dict(id="feature",title="Подборка редакции",genre="food",desc="Редакция игровой ленты готовит подборку интересных каналов.",
+      options=[dict(id="video",title="Подготовить специальный выпуск",energy=8,cash=1,boost=1),dict(id="bio",title="Обновить описание канала",energy=0,cash=1,boost=0)]),
+]
 PROMOTION = {"short": 100, "video": 250, "live": 500}
 ENERGY_PERIOD = 20
 MAX_POSTS = 60
@@ -122,6 +161,12 @@ def refresh(p, now):
     p.setdefault("login_day",-1)
     p.setdefault("login_streak",0)
     p.setdefault("milestones",[])
+    p.setdefault("studio_boost",0)
+    p.setdefault("studio_event",None)
+    p.setdefault("event_count",-3)
+    p.setdefault("event_day",-1)
+    p.setdefault("last_event_kind","")
+    p.setdefault("events_done",0)
     if p["daily_day"] != day:
         p.update(daily_day=day,daily_count=0,daily_claimed=False)
     if p["ad_day"] != day:
@@ -146,6 +191,14 @@ def refresh(p, now):
             v[key]+=delta
             p[key]+=delta
             if key=="revenue":p["cash"]+=delta
+    if not p["studio_event"] and p["count"]>=2 and (p["count"]>=p["event_count"]+3 or day>p["event_day"]):
+        candidates=[e for e in EVENTS if e["id"]!=p["last_event_kind"]]
+        event=random.SystemRandom().choice(candidates)
+        unit=120+min(1_000_000,p["subs"]//8)
+        p["studio_event"]=dict(id=uuid.uuid4().hex[:12],kind=event["id"],unit=unit)
+        p["event_count"]=p["count"]
+        p["event_day"]=day
+        p["last_event_kind"]=event["id"]
 
 def lookup(items, key):
     return next((x for x in items if x["id"]==key),None)
@@ -169,9 +222,13 @@ def action(db,uid,p,data,now):
         rng=random.SystemRandom()
         virality=rng.choices([1,2.4,8],[88,10,2])[0]
         trending=g["id"] in trend(now)
-        boost=p["boost"]>0
+        boost=p["boost"]>0 or p["studio_boost"]>0
         target=int(min(250_000_000,(320+p["subs"]*0.35)*GEAR[p["gear"]]["factor"]*f["factor"]*(1.75 if trending else 1)*(1.5 if boost else 1)*rng.uniform(.85,1.4)*virality*(1.5 if p["count"]==0 else 1)))
-        v=dict(id=uuid.uuid4().hex[:12],genre=g["id"],format=f["id"],title=rng.choice(g["titles"]),at=now,duration=f["duration"],
+        recent=[v for v in p["posts"] if v["genre"]==g["id"]]
+        recent_titles={v["title"] for v in recent[:9]}
+        ideas=[t for t in g["titles"] if t not in recent_titles] or g["titles"]
+        cover=(cover_variant(recent[0])+1)%3 if recent else rng.randrange(3)
+        v=dict(id=uuid.uuid4().hex[:12],genre=g["id"],format=f["id"],title=rng.choice(ideas),cover=cover,at=now,duration=f["duration"],
                target=max(30,target),conversion=rng.uniform(.05,.085),views=0,subs=0,likes=0,comments=0,revenue=0,viral=virality>1,trending=trending,curve=2,promoted=False)
         p["posts"].insert(0,v)
         if p["energy"]==100:p["energy_at"]=now
@@ -179,9 +236,31 @@ def action(db,uid,p,data,now):
         p["last_publish"]=now
         p["count"]+=1
         p["daily_count"]+=1
-        if boost:p["boost"]-=1
+        if p["boost"]>0:p["boost"]-=1
+        elif p["studio_boost"]>0:p["studio_boost"]-=1
         refresh(p,now)
         return "Ролик опубликован!" if virality==1 else "Ролик начинает залетать! 🔥"
+    if cmd in ("event","skip_event"):
+        current=p["studio_event"]
+        if not current or data.get("item")!=current["id"]:
+            raise GameError("Это событие уже завершено.")
+        template=lookup(EVENTS,current["kind"])
+        if not template:raise GameError("Событие недоступно.")
+        if cmd=="skip_event":
+            p["studio_event"]=None
+            return "Предложение пропущено."
+        option=lookup(template["options"],data.get("option"))
+        if not option:raise GameError("Выбери вариант участия.")
+        if p["energy"]<option["energy"]:raise GameError("Недостаточно энергии.")
+        if p["energy"]==100 and option["energy"]:p["energy_at"]=now
+        p["energy"]-=option["energy"]
+        reward=current["unit"]*option["cash"]
+        p["cash"]+=reward
+        p["revenue"]+=reward
+        p["studio_boost"]+=option["boost"]
+        p["events_done"]+=1
+        p["studio_event"]=None
+        return "Событие завершено!"+(f" +{reward} ₽." if reward else "")+(f" Бонус охвата на {option['boost']} видео." if option["boost"] else "")
     if cmd=="login":
         if p["login_day"]==day: raise GameError("Сегодня бонус уже получен.")
         p["login_streak"]=min(7,p["login_streak"]+1) if p["login_day"]==day-1 else 1
@@ -262,6 +341,24 @@ def action(db,uid,p,data,now):
 def row_subs(row):
     return json.loads(row["data"])["subs"]
 
+def cover_variant(v):
+    if v.get("cover") in (0,1,2):return v["cover"]
+    return int(hashlib.sha256(v["id"].encode()).hexdigest()[:8],16)%3
+
+def video_comments(v):
+    rng=random.Random(v["id"])
+    specific=GENRE_COMMENTS.get(v["genre"],[])
+    choices=list(dict.fromkeys(specific+COMMENTS))
+    return rng.sample(choices,min(len(choices),v["comments"],5))
+
+def public_event(p):
+    current=p.get("studio_event")
+    if not current:return None
+    t=lookup(EVENTS,current["kind"])
+    if not t:return None
+    return dict(id=current["id"],title=t["title"],genre=t["genre"],desc=t["desc"],
+                options=[dict(o,cash=o["cash"]*current["unit"]) for o in t["options"]])
+
 def public_state(db,uid,p,now,message=""):
     # Demo accounts cannot enter the VK leaderboard.
     scope=uid.split(":")[0]+":%"
@@ -275,10 +372,11 @@ def public_state(db,uid,p,now,message=""):
     for r in db.execute("SELECT c.id,u.data FROM collabs c JOIN creators u ON u.uid=c.sender WHERE c.receiver=? AND c.status='pending' AND c.created>? ORDER BY c.created DESC LIMIT 50",(uid,now-86400)):
         incoming.append(dict(id=r["id"],name=json.loads(r["data"])["name"]))
     safe=dict(p)
-    safe["posts"]=[dict({k:v for k,v in item.items() if k not in ("target","conversion")},can_promote=not item.get("promoted") and now-item["at"]<item["duration"] and item["target"]*165<=250_000_000*100) for item in p["posts"]]
+    for key in ("studio_event","last_event_kind","event_day","event_count"):safe.pop(key,None)
+    safe["posts"]=[dict({k:v for k,v in item.items() if k not in ("target","conversion")},cover=cover_variant(item),comment_preview=video_comments(item),can_promote=not item.get("promoted") and now-item["at"]<item["duration"] and item["target"]*165<=250_000_000*100) for item in p["posts"]]
     return dict(player=safe,genres=GENRES,formats=FORMATS,gear=GEAR,stages=STAGES,ads=ADS,
                 trends=trend(now),ranking=rank,place=position,incoming=incoming,now=now,energy_period=ENERGY_PERIOD,
-                day_end=(int(now//86400)+1)*86400,milestones=MILESTONES,promotion=PROMOTION,version=2,message=message,demo=uid.startswith("demo:"),comments=COMMENTS)
+                day_end=(int(now//86400)+1)*86400,milestones=MILESTONES,promotion=PROMOTION,version=3,event=public_event(p),message=message,demo=uid.startswith("demo:"),comments=COMMENTS)
 
 class Handler(BaseHTTPRequestHandler):
     def log_message(self, fmt,*args):
@@ -299,7 +397,7 @@ class Handler(BaseHTTPRequestHandler):
         if path in ("/","/index.html"):
             self.reply(200,(ROOT/"index.html").read_bytes(),"text/html; charset=utf-8")
         elif path=="/health":
-            self.reply(200,{"ok":True,"game":"blogger","version":2})
+            self.reply(200,{"ok":True,"game":"blogger","version":3})
         else:self.reply(404,{"error":"Не найдено"})
     def do_POST(self):
         if urlsplit(self.path).path!="/api/blogger":

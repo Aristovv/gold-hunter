@@ -2,8 +2,8 @@
 const fs = require('fs'), vm = require('vm'), assert = require('assert');
 const code = fs.readFileSync('index.html','utf8').match(/<script>\s*([\s\S]*?)<\/script>/)[1];
 const state = {
-  player:{name:'Мой канал',cash:500,subs:15,views:200,likes:15,comments:1,revenue:32,count:1,energy:90,energy_at:1800000000,gear:0,posts:[{id:'one',genre:'games',format:'short',title:'Тестовый ролик',at:1800000000,duration:180,views:200,subs:15,likes:15,comments:1,revenue:32,can_promote:true}],daily_count:1,daily_claimed:false,login_day:-1,login_streak:0,milestones:[],ads:[],boost:0},
-  genres:[{id:'games',name:'Игры',color:'#8954ed',icon:'🎮'}],formats:[{id:'short',name:'Короткий ролик',energy:10,duration:180}],gear:[{id:'phone',name:'Смартфон',factor:1,price:0,desc:'Старт'}],trends:['games'],milestones:[[10,100],[100,400]],stages:[[0,'Новичок'],[1000,'Микроблогер']],promotion:{short:100},ranking:[{id:'vk:1',name:'Мой канал',mine:true,place:1,subs:15}],ads:[],incoming:[],comments:['Класс!'],energy_period:20,now:1800000010,place:1,version:2
+  player:{name:'Мой канал',cash:500,subs:15,views:200,likes:15,comments:1,revenue:32,events_done:1,studio_boost:2,count:1,energy:90,energy_at:1800000000,gear:0,posts:[{id:'one',genre:'games',format:'short',title:'Тестовый ролик',at:1800000000,duration:180,views:200,subs:15,likes:15,comments:1,revenue:32,can_promote:true,cover:2,comment_preview:["Отличный игровой момент!"]}],daily_count:1,daily_claimed:false,login_day:-1,login_streak:0,milestones:[],ads:[],boost:0},
+  genres:[{id:'games',name:'Игры',color:'#8954ed',icon:'🎮'}],formats:[{id:'short',name:'Короткий ролик',energy:10,duration:180}],gear:[{id:'phone',name:'Смартфон',factor:1,price:0,desc:'Старт'}],trends:['games'],milestones:[[10,100],[100,400]],stages:[[0,'Новичок'],[1000,'Микроблогер']],promotion:{short:100},ranking:[{id:'vk:1',name:'Мой канал',mine:true,place:1,subs:15}],ads:[],incoming:[],comments:['Класс!'],energy_period:20,now:1800000010,place:1,version:3,event:{id:"event-a",genre:"games",title:"Творческий челлендж",desc:"Игровое событие",options:[{id:"entry",title:"Участвовать",energy:10,cash:120,boost:1}]}
 };
 const els = new Map();
 function makeEl(){return {innerHTML:'',textContent:'',className:'',style:{},classList:{add(){},remove(){},toggle(){}},addEventListener(){},querySelector(){return {focus(){}}},focus(){}}}
@@ -13,14 +13,22 @@ vm.runInContext(code,context);
 context.fixture=state;
 vm.runInContext('data=fixture;busy=false;render()',context);
 assert(document.getElementById('main').innerHTML.includes('Ежедневный подарок'));
-assert(document.getElementById('main').innerHTML.includes('var(--cover-games'));
+assert(document.getElementById('main').innerHTML.includes('var(--cover-games-2'));
+assert(document.getElementById('main').innerHTML.includes('Творческий челлендж'));
 for(const name of ['video','shop','rank','profile'])vm.runInContext('tab='+JSON.stringify(name)+';render()',context);
 vm.runInContext('openCompose("games")',context);
 assert(document.getElementById('modal-body').innerHTML.includes('3 мин'));
 assert(document.getElementById('modal-body').innerHTML.includes('cover-icon'));
+const composer=document.getElementById('modal-body').innerHTML;
+assert(composer.indexOf('compose-scroll')<composer.indexOf('compose-footer'));
+assert(composer.indexOf('data-action="publish"')>composer.indexOf('compose-footer'));
+vm.runInContext('showEvent()',context);
+assert(document.getElementById('modal-body').innerHTML.includes('Участвовать'));
+assert(document.getElementById('modal-body').innerHTML.includes('data-option="entry"'));
 vm.runInContext('recording();recordStep("Монтаж",50);showResult(data.player.posts[0])',context);
 assert(document.getElementById('modal-body').innerHTML.includes('Видео опубликовано!'));
 vm.runInContext('showDetails("one")',context);
 assert(document.getElementById('modal-body').innerHTML.includes('Продвинуть видео'));
+assert(document.getElementById('modal-body').innerHTML.includes('Отличный игровой момент!'));
 assert(!fs.readFileSync('index.html','utf8').includes('data:image/webp'));
 console.log('Frontend render smoke test passed.');
