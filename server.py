@@ -100,6 +100,116 @@ PROMOTE_FACTOR = 1.3
 MAX_VIEWS = 250_000_000
 MAX_POSTS = 60
 
+SPECIALTY_LEVELS=(0,3,10,25,60,120)
+TEAM=[
+    dict(id="editor",name="Монтажёр",icon="setup",price=700,followers=100,desc="На 5% больше охват, реже слабые публикации"),
+    dict(id="writer",name="Сценарист",icon="studio",price=1800,followers=300,desc="До +12% к конверсии просмотров в подписку, в пределах 1,8%"),
+    dict(id="manager",name="Менеджер по рекламе",icon="team",price=3500,followers=1000,desc="+15% к награде новых персональных контрактов"),
+    dict(id="producer",name="Продюсер",icon="broadcast",price=9500,followers=5000,desc="Примерно на 10% меньше энергии на съёмку"),
+]
+STUDIO_THEMES=[
+    dict(id="midnight",name="Полночь",gear=0,color="#9170e8"),
+    dict(id="neon",name="Неоновая",gear=2,color="#40d9b8"),
+    dict(id="warm",name="Тёплый свет",gear=4,color="#f3a761"),
+    dict(id="loft",name="Лофт",gear=6,color="#d984a9"),
+    dict(id="panorama",name="Панорама",gear=9,color="#71b8f5"),
+]
+STUDIO_ROOMS=[
+    (0,"Домашняя комната"),(3,"Первая съёмочная"),(5,"Профессиональная студия"),(8,"Медиацентр"),(11,"Глобальная студия")
+]
+BRAND_NAMES={
+    "games":"Пиксель", "life":"Уют", "humor":"Улыбка", "tech":"Импульс", "sport":"Старт", "food":"Вкус"
+}
+TOURNAMENT_PRIZES=(1500,900,500)
+QUALITY_DELTA={"weak":-2,"normal":0,"good":2,"viral":4}
+
+def specialty(p,gid):
+    count=max(0,p.get("genre_xp",{}).get(gid,0))
+    i=max(i for i,n in enumerate(SPECIALTY_LEVELS) if count>=n)
+    next_level=SPECIALTY_LEVELS[i+1] if i+1<len(SPECIALTY_LEVELS) else None
+    return dict(id=gid,count=count,level=i+1,bonus=3*i,next=next_level,previous=SPECIALTY_LEVELS[i])
+
+def hired(p,role):
+    return role in p.get("team",[])
+
+def energy_cost(p,f):
+    return max(1,math.ceil(f["energy"]*.9)) if hired(p,"producer") else f["energy"]
+
+def career_init(p):
+    if "genre_xp" not in p:
+        p["genre_xp"]={g["id"]:sum(v.get("genre")==g["id"] for v in p["posts"]) for g in GENRES}
+    p.setdefault("reputation",50)
+    p.setdefault("team",[])
+    p.setdefault("studio_theme","midnight")
+    p.setdefault("brand_day",-1)
+    p.setdefault("brand_contract",None)
+    p.setdefault("brands_done",0)
+    p.setdefault("tournament_medals",{"1":0,"2":0,"3":0})
+
+def finish_reputation(p,v,now):
+    if v.get("quality") not in QUALITY_DELTA or v.get("reputation_done") or not post_finished(v,now):return
+    old=p["reputation"]
+    p["reputation"]=max(0,min(100,old+QUALITY_DELTA[v["quality"]]))
+    v["reputation_change"]=p["reputation"]-old
+    v["reputation_done"]=True
+
+def brand_progress(c,now):
+    entries=c.get("entries",[])
+    views=sum(post_views_at(v,min(now,c["ends"])) for v in entries) if c.get("ends") is not None else 0
+    return len(entries),views
+
+def refresh_brand(p,now):
+    c=p["brand_contract"]
+    day=int(now//86400)
+    if c and c["status"]=="offered" and now>=c["accept_until"]:c["status"]="expired"
+    if c and c["status"]=="active":
+        count,views=brand_progress(c,now)
+        if count>=c["required_count"] and views>=c["required_views"]:
+            c["status"]="complete"
+        elif now>=c["ends"]:c["status"]="expired"
+    if p["subs"]<100 or p["brand_day"]>=day or (c and c["status"] in ("offered","active","complete")):return
+    # Fictional brands only. Offer terms are fixed when issued and never client-controlled.
+    g=random.SystemRandom().choice(GENRES)
+    n=2 if p["subs"]>=1000 else 1
+    views=min(5_000_000,max(35,round(25+p["subs"]*(.09 if n==2 else .06))))
+    reward=min(300_000,300+p["subs"]//5)
+    if hired(p,"manager"):reward=reward*115//100
+    p["brand_contract"]=dict(id=uuid.uuid4().hex[:12],genre=g["id"],name=BRAND_NAMES[g["id"]],
+                              status="offered",accept_until=now+86400,ends=None,
+                              required_count=n,required_views=views,max_entries=n+2,reward=reward,entries=[])
+    p["brand_day"]=day
+
+def register_brand_entry(p,v,now):
+    c=p["brand_contract"]
+    if not c or c["status"]!="active" or now>=c["ends"] or v["genre"]!=c["genre"] or len(c["entries"])>=c["max_entries"]:return
+    # Immutable snapshot: paid promotion and history truncation do not change contract reach.
+    c["entries"].append({k:v[k] for k in ("id","at","growth_at","duration","growth_base","initial_share","target")})
+
+def public_brand(p,now):
+    c=p.get("brand_contract")
+    if not c:return None
+    count,views=brand_progress(c,now)
+    return dict({k:v for k,v in c.items() if k!="entries"},count=count,views=views)
+
+def brand_action(p,data,now):
+    c=p["brand_contract"]
+    cmd=data["action"]
+    if not c or data.get("item")!=c["id"]:raise GameError("Предложение уже недоступно.")
+    if cmd=="brand_accept" and c["status"]=="offered" and now<c["accept_until"]:
+        c.update(status="active",ends=now+86400)
+        return "Контракт принят. Начни с ролика нужного жанра."
+    if cmd=="brand_decline" and c["status"] in ("offered","active"):
+        c["status"]="declined"
+        return "Контракт отклонён."
+    if cmd=="brand_claim" and c["status"]=="complete":
+        c["status"]="claimed"
+        p["cash"]+=c["reward"]
+        p["revenue"]+=c["reward"]
+        p["brands_done"]+=1
+        return f"Контракт выполнен! +{c['reward']} ₽."
+    raise GameError("Действие недоступно или награда уже получена.")
+
+
 def connect():
     DB.parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(DB, timeout=10)
@@ -115,6 +225,13 @@ def init_db():
         if "week_start" not in columns:db.execute("ALTER TABLE creators ADD COLUMN week_start INTEGER NOT NULL DEFAULT -1")
         if "week_views" not in columns:db.execute("ALTER TABLE creators ADD COLUMN week_views INTEGER NOT NULL DEFAULT 0")
         db.execute("CREATE INDEX IF NOT EXISTS creators_week ON creators(week_start,week_views DESC)")
+        db.execute("CREATE TABLE IF NOT EXISTS tournament_meta (id INTEGER PRIMARY KEY CHECK(id=1), next_week INTEGER NOT NULL)")
+        db.execute("""CREATE TABLE IF NOT EXISTS tournament_results (
+            week INTEGER NOT NULL, uid TEXT NOT NULL, scope TEXT NOT NULL, place INTEGER NOT NULL,
+            name TEXT NOT NULL, score INTEGER NOT NULL, reward INTEGER NOT NULL, claimed INTEGER NOT NULL DEFAULT 0,
+            PRIMARY KEY(week,uid))""")
+        db.execute("CREATE INDEX IF NOT EXISTS tournament_scope ON tournament_results(scope,week DESC,place)")
+        db.execute("CREATE INDEX IF NOT EXISTS tournament_claims ON tournament_results(uid,claimed,week DESC)")
         db.execute("""CREATE TABLE IF NOT EXISTS battles (id TEXT PRIMARY KEY, sender TEXT NOT NULL, receiver TEXT NOT NULL, created REAL NOT NULL, status TEXT NOT NULL, started REAL, ends REAL)""")
         db.execute("CREATE INDEX IF NOT EXISTS battles_sender ON battles(sender,status,created)")
         db.execute("CREATE INDEX IF NOT EXISTS battles_receiver ON battles(receiver,status,created)")
@@ -232,9 +349,13 @@ def make_reach(p,g,f,trending,boost,rng):
     discovery=(50+1.7*math.sqrt(subs))*GEAR[p["gear"]]["factor"]*f["factor"]
     followers=subs*.12*f["factor"]**.45
     fatigue=max(.55, .90**max(0,p["daily_count"]-3))
-    viral=rng.choices([.6,1,1.55,3.5],[18,68,13,1])[0]
-    target=round((discovery+followers)*fatigue*(TREND_FACTOR if trending else 1)*(BOOST_FACTOR if boost else 1)*rng.uniform(.8,1.25)*viral)
-    return max(15,min(MAX_VIEWS,target)),viral>=3.5
+    skill=specialty(p,g["id"])
+    advantage=min(6,skill["level"]-1+(2 if hired(p,"editor") else 0))
+    viral=rng.choices([.6,1,1.55,3.5],[18-advantage,68,13+advantage,1])[0]
+    quality="weak" if viral<1 else "viral" if viral>=3.5 else "good" if viral>1 else "normal"
+    career_multiplier=min(1.25,max(.9,.9+.002*p.get("reputation",50))*(1+skill["bonus"]/100)*(1.05 if hired(p,"editor") else 1))
+    target=round((discovery+followers)*career_multiplier*fatigue*(TREND_FACTOR if trending else 1)*(BOOST_FACTOR if boost else 1)*rng.uniform(.8,1.25)*viral)
+    return max(15,min(MAX_VIEWS,target)),viral>=3.5,quality
 
 def migrate_video(v,now):
     if v.get("curve")==3:return
@@ -259,6 +380,7 @@ def video_values(v,now):
                 revenue=base["revenue"]+int(added*v["rpm"]/1000))
 
 def refresh(p, now):
+    career_init(p)
     day=int(now//86400)
     current_week=week_start(now)
     if p.get("week_start")!=current_week:p.update(week_start=current_week,week_views=0)
@@ -293,6 +415,8 @@ def refresh(p, now):
             if key=="revenue":p["cash"]+=delta
             if key=="views" and not v.get("legacy_balance") and v["at"]>=current_week:
                 p["week_views"]+=delta
+        finish_reputation(p,v,now)
+    refresh_brand(p,now)
     if not p["studio_event"] and p["count"]>=2 and (p["count"]>=p["event_count"]+3 or day>p["event_day"]):
         candidates=[e for e in EVENTS if e["id"]!=p["last_event_kind"]]
         event=random.SystemRandom().choice(candidates)
@@ -404,16 +528,91 @@ def public_battles(db,uid,now):
     result.sort(key=lambda i: (i["status"]=="finished",i.get("claimed",False),-i["ends"]))
     return result[:8]
 
+def tournament_score(row,week):
+    p=json.loads(row["data"])
+    deadline=week+604800
+    # Credited views include completed videos that may have left the 60-video history.
+    # Account for the still-pending reach that took place before the deadline while offline.
+    score=max(0,row["week_views"])
+    for v in p["posts"]:
+        if v.get("curve")==3 and not v.get("legacy_balance") and week<=v["at"]<deadline:
+            score+=max(0,post_views_at(v,deadline)-v["views"])
+    return score
+
+def finalize_tournaments(db,now):
+    current=week_start(now)
+    meta=db.execute("SELECT next_week FROM tournament_meta WHERE id=1").fetchone()
+    if meta is None:
+        # First use after v6 deployment: award the active week, never historical weeks.
+        db.execute("INSERT INTO tournament_meta(id,next_week) VALUES(1,?)",(current,))
+        return
+    if current<=meta["next_week"]:return
+    # This runs inside the existing write transaction BEFORE any account resets its weekly counter.
+    # Keep only three winners per week/scope instead of materializing all users in memory.
+    best={}
+    rows=db.execute("SELECT uid,data,week_start,week_views FROM creators WHERE week_start>=? AND week_start<?",(meta["next_week"],current))
+    for row in rows:
+        uid=row["uid"]
+        scope=uid.split(":")[0]
+        if scope not in ("vk","demo"):continue
+        week=row["week_start"]
+        score=tournament_score(row,week)
+        if score<=0:continue
+        entry=(score,uid,json.loads(row["data"])["name"])
+        group=best.setdefault((week,scope),[])
+        group.append(entry)
+        group.sort(key=lambda e:(-e[0],e[1]))
+        del group[3:]
+    for (week,scope),group in best.items():
+        for place,(score,uid,name) in enumerate(group,1):
+            db.execute("INSERT OR IGNORE INTO tournament_results(week,uid,scope,place,name,score,reward) VALUES(?,?,?,?,?,?,?)",
+                       (week,uid,scope,place,name,score,TOURNAMENT_PRIZES[place-1]))
+    db.execute("UPDATE tournament_meta SET next_week=? WHERE id=1",(current,))
+
+def tournament_claim(db,uid,p,data,now):
+    raw=data.get("item")
+    if not isinstance(raw,str) or not re.fullmatch(r"[0-9]{1,12}",raw):raise GameError("Выбери завершённый турнир.")
+    r=db.execute("SELECT * FROM tournament_results WHERE week=? AND uid=? AND claimed=0",(int(raw),uid)).fetchone()
+    if not r or r["week"]+604800>now:raise GameError("Награда недоступна или уже получена.")
+    db.execute("UPDATE tournament_results SET claimed=1 WHERE week=? AND uid=?",(r["week"],uid))
+    p["cash"]+=r["reward"]
+    p["tournament_medals"][str(r["place"])]+=1
+    return f"Приз турнира: +{r['reward']} ₽!"
+
+def public_tournament(db,uid,now):
+    scope=uid.split(":")[0]
+    latest=db.execute("SELECT MAX(week) FROM tournament_results WHERE scope=?",(scope,)).fetchone()[0]
+    winners=[] if latest is None else [dict(week=r["week"],place=r["place"],name=r["name"],score=r["score"],reward=r["reward"],mine=r["uid"]==uid)
+        for r in db.execute("SELECT * FROM tournament_results WHERE scope=? AND week=? ORDER BY place",(scope,latest))]
+    pending=[dict(week=r["week"],place=r["place"],score=r["score"],reward=r["reward"]) for r in db.execute(
+        "SELECT week,place,score,reward FROM tournament_results WHERE uid=? AND claimed=0 ORDER BY week DESC LIMIT 20",(uid,))]
+    return dict(prizes=TOURNAMENT_PRIZES,week=week_start(now),last_week=latest,winners=winners,pending=pending)
+
 def action(db,uid,p,data,now):
     cmd=data.get("action","state")
     day=int(now//86400)
     if cmd=="state": return ""
+    if cmd in ("brand_accept","brand_decline","brand_claim"):return brand_action(p,data,now)
+    if cmd=="hire":
+        role=lookup(TEAM,data.get("item"))
+        if not role or hired(p,role["id"]) or p["subs"]<role["followers"]:raise GameError("Сотрудник недоступен или уже в команде.")
+        if p["cash"]<role["price"]:raise GameError("Не хватает игровых денег.")
+        p["cash"]-=role["price"]
+        p["team"].append(role["id"])
+        return role["name"]+" в твоей команде!"
+    if cmd=="studio_theme":
+        theme=lookup(STUDIO_THEMES,data.get("item"))
+        if not theme or p["gear"]<theme["gear"]:raise GameError("Оформление пока закрыто.")
+        p["studio_theme"]=theme["id"]
+        return "Оформление студии изменено."
+    if cmd=="tournament_claim":return tournament_claim(db,uid,p,data,now)
     if isinstance(cmd,str) and cmd.startswith("battle_"):return battle_action(db,uid,p,data,now)
     if cmd=="publish":
         g=lookup(GENRES,data.get("genre"))
         f=lookup(FORMATS,data.get("format"))
         if not g or not f: raise GameError("Выбери жанр и формат.")
-        if p["energy"]<f["energy"]: raise GameError("Недостаточно энергии.")
+        cost=energy_cost(p,f)
+        if p["energy"]<cost: raise GameError("Недостаточно энергии.")
         if now-p["last_publish"]<PUBLISH_COOLDOWN: raise GameError(f"Следующий ролик через {math.ceil(PUBLISH_COOLDOWN-(now-p['last_publish']))} сек.")
         if len(p["posts"])>=MAX_POSTS:
             if not post_finished(p["posts"][-1],now):
@@ -422,18 +621,20 @@ def action(db,uid,p,data,now):
         rng=random.SystemRandom()
         trending=g["id"] in trend(now)
         boost=p["boost"]>0 or p["studio_boost"]>0
-        target,viral=make_reach(p,g,f,trending,boost,rng)
+        target,viral,quality=make_reach(p,g,f,trending,boost,rng)
         recent=[v for v in p["posts"] if v["genre"]==g["id"]]
         recent_titles={v["title"] for v in recent[:9]}
         ideas=[t for t in g["titles"] if t not in recent_titles] or g["titles"]
         cover=(cover_variant(recent[0])+1)%3 if recent else rng.randrange(3)
         v=dict(id=uuid.uuid4().hex[:12],genre=g["id"],format=f["id"],title=rng.choice(ideas),cover=cover,at=now,duration=f["duration"],
-               target=target,conversion=rng.uniform(.006,.018),like_rate=rng.uniform(.025,.065),comment_rate=rng.uniform(.0015,.007),rpm=rng.uniform(25,65),
+               target=target,conversion=min(.018,rng.uniform(.006,.018)*(1.12 if hired(p,"writer") else 1)),like_rate=rng.uniform(.025,.065),comment_rate=rng.uniform(.0015,.007),rpm=rng.uniform(25,65),
                growth_at=now,growth_base=0,initial_share=.035,reaction_views=0,reaction_base=dict(subs=0,likes=0,comments=0,revenue=0),
-               views=0,subs=0,likes=0,comments=0,revenue=0,viral=viral,trending=trending,curve=3,promoted=False)
+               views=0,subs=0,likes=0,comments=0,revenue=0,viral=viral,trending=trending,curve=3,promoted=False,quality=quality,reputation_done=False)
         p["posts"].insert(0,v)
+        p["genre_xp"][g["id"]]=p["genre_xp"].get(g["id"],0)+1
+        register_brand_entry(p,v,now)
         if p["energy"]==100:p["energy_at"]=now
-        p["energy"]-=f["energy"]
+        p["energy"]-=cost
         p["last_publish"]=now
         p["count"]+=1
         p["daily_count"]+=1
@@ -576,9 +777,9 @@ def public_state(db,uid,p,now,message=""):
         incoming.append(dict(id=r["id"],name=json.loads(r["data"])["name"]))
     safe=dict(p)
     safe["vk_profile"]=vk_profile(uid,p.get("vk_profile"))
-    for key in ("studio_event","last_event_kind","event_day","event_count"):safe.pop(key,None)
+    for key in ("studio_event","last_event_kind","event_day","event_count","brand_contract","brand_day"):safe.pop(key,None)
     hidden={"target","conversion","like_rate","comment_rate","rpm","reaction_base","reaction_views","growth_base","initial_share"}
-    safe["posts"]=[dict({k:v for k,v in item.items() if k not in hidden},cover=cover_variant(item),comment_preview=video_comments(item),
+    safe["posts"]=[dict({k:v for k,v in item.items() if k not in hidden and (k!="quality" or item.get("reputation_done"))},cover=cover_variant(item),comment_preview=video_comments(item),
                          delivery_progress=100 if post_finished(item,now) else min(99,round(100*item["views"]/max(1,item["target"]))),
                          can_promote=not item.get("promoted") and not post_finished(item,now) and item["target"]<MAX_VIEWS) for item in p["posts"]]
     wk=week_start(now)
@@ -587,11 +788,13 @@ def public_state(db,uid,p,now,message=""):
         q=json.loads(r["data"])
         weekly.append(dict(id=r["uid"],name=q["name"],views=r["week_views"],mine=r["uid"]==uid,place=i,vk_profile=vk_profile(r["uid"],q.get("vk_profile"))))
     week_place=db.execute("SELECT COUNT(*) FROM creators WHERE uid LIKE ? AND week_start=? AND (week_views>? OR (week_views=? AND uid<?))",(scope,wk,p["week_views"],p["week_views"],uid)).fetchone()[0]+1 if p["week_views"] else None
-    return dict(player=safe,genres=GENRES,formats=FORMATS,gear=GEAR,stages=STAGES,ads=ADS,
+    return dict(player=safe,genres=GENRES,formats=[dict(f,energy=energy_cost(p,f),base_energy=f["energy"]) for f in FORMATS],gear=GEAR,stages=STAGES,ads=ADS,
                 trends=trend(now),ranking=rank,place=position,incoming=incoming,now=now,energy_period=ENERGY_PERIOD,
-                day_end=(int(now//86400)+1)*86400,milestones=MILESTONES,promotion=PROMOTION,version=5,event=public_event(p),message=message,demo=uid.startswith("demo:"),comments=COMMENTS,
+                day_end=(int(now//86400)+1)*86400,milestones=MILESTONES,promotion=PROMOTION,version=6,event=public_event(p),message=message,demo=uid.startswith("demo:"),comments=COMMENTS,
                 publish_wait=max(0,math.ceil(p["last_publish"]+PUBLISH_COOLDOWN-now)),trend_factor=TREND_FACTOR,boost_factor=BOOST_FACTOR,
-                promotion_factor=PROMOTE_FACTOR,battles=public_battles(db,uid,now),weekly=weekly,week_end=wk+604800,week_place=week_place)
+                promotion_factor=PROMOTE_FACTOR,battles=public_battles(db,uid,now),weekly=weekly,week_end=wk+604800,week_place=week_place,
+                specialties=[specialty(p,g["id"]) for g in GENRES],team=TEAM,studio_themes=STUDIO_THEMES,studio_rooms=STUDIO_ROOMS,
+                brand=public_brand(p,now),tournament=public_tournament(db,uid,now))
 
 class Handler(BaseHTTPRequestHandler):
     def log_message(self, fmt,*args):
@@ -612,7 +815,7 @@ class Handler(BaseHTTPRequestHandler):
         if path in ("/","/index.html"):
             self.reply(200,(ROOT/"index.html").read_bytes(),"text/html; charset=utf-8")
         elif path=="/health":
-            self.reply(200,{"ok":True,"game":"blogger","version":5})
+            self.reply(200,{"ok":True,"game":"blogger","version":6})
         else:self.reply(404,{"error":"Не найдено"})
     def do_POST(self):
         if urlsplit(self.path).path!="/api/blogger":
@@ -631,6 +834,7 @@ class Handler(BaseHTTPRequestHandler):
         try:
             with connect() as db:
                 db.execute("BEGIN IMMEDIATE")
+                finalize_tournaments(db,now)
                 p=load_player(db,uid,now)
                 refresh(p,now)
                 sync_vk_profile(uid,p,data.get("vk_profile"))

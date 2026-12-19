@@ -336,4 +336,133 @@ class GameTest(unittest.TestCase):
         self.act("battle_claim",item=battle)
         self.assertEqual(self.p["battles_played"],0)
 
+    def test_specialty_and_reputation_are_persistent_and_capped(self):
+        self.p["genre_xp"]["games"]=2
+        old=self.p["reputation"]
+        self.act("publish",genre="games",format="short")
+        v=self.p["posts"][0]
+        self.assertEqual(self.p["genre_xp"]["games"],3)
+        self.assertEqual(s.specialty(self.p,"games")["bonus"],3)
+        self.assertEqual(self.p["reputation"],old)
+        self.assertNotIn("quality",s.public_state(self.db,self.uid,self.p,self.now)["player"]["posts"][0])
+        v["quality"]="weak"
+        s.refresh(self.p,self.now+2700)
+        self.assertEqual(self.p["reputation"],old-2)
+        self.assertEqual(v["reputation_change"],-2)
+        s.refresh(self.p,self.now+2701)
+        self.assertEqual(self.p["reputation"],old-2)
+        self.assertEqual(s.public_state(self.db,self.uid,self.p,self.now+2701)["player"]["posts"][0]["quality"],"weak")
+        self.p["genre_xp"]["games"]=10000
+        self.assertEqual(s.specialty(self.p,"games")["bonus"],15)
+
+    def test_career_migration_counts_existing_posts_without_changing_rep(self):
+        self.act("publish",genre="games",format="short")
+        v=self.p["posts"][0]
+        v.pop("quality",None)
+        v.pop("reputation_done",None)
+        for k in ("genre_xp","reputation","team","studio_theme","brand_contract","brand_day","tournament_medals"):
+            self.p.pop(k,None)
+        self.p.update(gear=2,cash=900,subs=450)
+        s.refresh(self.p,self.now+1)
+        self.assertEqual(self.p["genre_xp"]["games"],1)
+        self.assertEqual(self.p["reputation"],50)
+        self.assertEqual(self.p["gear"],2)
+        self.assertEqual(self.p["cash"],900)
+        self.assertIsNotNone(self.p["brand_contract"])
+        s.refresh(self.p,self.now+2700)
+        self.assertEqual(self.p["reputation"],50)
+        self.assertEqual(self.p["genre_xp"]["games"],1)
+
+    def test_staff_hire_and_studio_themes(self):
+        with self.assertRaises(s.GameError):self.act("hire",item="editor")
+        with self.assertRaises(s.GameError):self.act("studio_theme",item="neon")
+        self.p.update(cash=20000,subs=6000,gear=4)
+        self.act("hire",item="editor")
+        self.assertEqual(self.p["cash"],19300)
+        with self.assertRaises(s.GameError):self.act("hire",item="editor")
+        for role in ("writer","manager","producer"):self.act("hire",item=role)
+        self.assertEqual(len(self.p["team"]),4)
+        self.act("studio_theme",item="warm")
+        self.assertEqual(self.p["studio_theme"],"warm")
+        with self.assertRaises(s.GameError):self.act("studio_theme",item="panorama")
+        self.act("publish",genre="tech",format="short")
+        self.assertEqual(self.p["energy"],91)
+        self.assertEqual(s.public_state(self.db,self.uid,self.p,self.now)["formats"][0]["energy"],9)
+        self.assertLessEqual(self.p["posts"][0]["conversion"],.018)
+
+    def test_brand_contract_progress_organic_only_and_single_reward(self):
+        self.p.update(subs=450,cash=1000)
+        s.refresh(self.p,self.now)
+        c=self.p["brand_contract"]
+        oldcash=self.p["cash"]
+        self.assertEqual(c["status"],"offered")
+        with self.assertRaises(s.GameError):self.act("brand_claim",item=c["id"])
+        self.act("brand_accept",item=c["id"])
+        # Deterministic threshold for this test: exercise a completed contract reliably.
+        c["required_views"]=1
+        self.act("publish",genre=c["genre"],format="short")
+        self.assertEqual(len(c["entries"]),1)
+        self.assertEqual(c["status"],"complete")
+        raw=dict(c["entries"][0])
+        self.act("promote",item=self.p["posts"][0]["id"])
+        self.assertEqual(c["entries"][0],raw)
+        self.assertNotIn("brand_contract",s.public_state(self.db,self.uid,self.p,self.now)["player"])
+        self.assertNotIn("entries",s.public_brand(self.p,self.now))
+        cash_before_claim=self.p["cash"]
+        self.act("brand_claim",item=c["id"])
+        self.assertEqual(self.p["cash"],cash_before_claim+c["reward"])
+        self.assertEqual(self.p["brands_done"],1)
+        with self.assertRaises(s.GameError):self.act("brand_claim",item=c["id"])
+
+    def test_brand_offline_deadline_and_offer_expiry(self):
+        self.p.update(subs=450,cash=1000)
+        s.refresh(self.p,self.now)
+        c=self.p["brand_contract"]
+        self.act("brand_accept",item=c["id"])
+        ends=c["ends"]
+        # Publish one minute before expiry. All later views must be excluded.
+        self.now=ends-60
+        s.refresh(self.p,self.now)
+        self.act("publish",genre=c["genre"],format="video")
+        snapshot=c["entries"][0]
+        count,deadline_views=s.brand_progress(c,ends)
+        c["required_views"]=deadline_views+1
+        s.refresh(self.p,ends+36000)
+        self.assertEqual(c["status"],"expired")
+        self.assertEqual(s.brand_progress(c,ends+36000),(count,deadline_views))
+        self.assertGreater(s.post_views_at(snapshot,ends+36000),deadline_views)
+        with self.assertRaises(s.GameError):s.brand_action(self.p,dict(action="brand_claim",item=c["id"]),ends+36000)
+
+    def test_tournament_results_include_offline_and_are_scoped_and_atomic(self):
+        week=s.week_start(self.now)
+        self.now=week+604800-120
+        s.refresh(self.p,self.now)
+        s.finalize_tournaments(self.db,self.now)
+        self.p.update(subs=450,week_views=0)
+        self.act("publish",genre="games",format="video")
+        v=self.p["posts"][0]
+        expected=s.post_views_at(v,week+604800)
+        s.save_player(self.db,self.uid,self.p)
+        for uid,score in (("vk:200",expected+100),("vk:300",1),("demo:abc",expected+10000)):
+            q=s.new_player(uid,self.now);s.refresh(q,self.now)
+            q["week_views"]=score
+            s.save_player(self.db,uid,q)
+        next_week=week+604800
+        s.finalize_tournaments(self.db,next_week)
+        result=s.public_tournament(self.db,self.uid,next_week)
+        self.assertEqual(result["pending"][0]["place"],2)
+        self.assertEqual(result["pending"][0]["score"],expected)
+        self.assertEqual(result["winners"][0]["name"],"Мой канал")
+        self.assertEqual(len(result["winners"]),3)
+        self.assertEqual(len(s.public_tournament(self.db,"demo:abc",next_week)["winners"]),1)
+        cash=self.p["cash"]
+        s.refresh(self.p,next_week)
+        cash=self.p["cash"]
+        s.tournament_claim(self.db,self.uid,self.p,dict(item=str(week)),next_week)
+        self.assertEqual(self.p["cash"],cash+900)
+        self.assertEqual(self.p["tournament_medals"]["2"],1)
+        with self.assertRaises(s.GameError):s.tournament_claim(self.db,self.uid,self.p,dict(item=str(week)),next_week)
+        s.finalize_tournaments(self.db,next_week+100)
+        self.assertEqual(self.db.execute("SELECT COUNT(*) FROM tournament_results").fetchone()[0],4)
+
 if __name__=="__main__":unittest.main()
