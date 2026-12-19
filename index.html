@@ -352,6 +352,15 @@ header .brand-icon{background-image:url(data:image/webp;base64,UklGRjYJAABXRUJQV
 .source-line span{display:flex;align-items:center;gap:7px}.source-dot{width:9px;height:9px;border-radius:3px;flex-shrink:0}.source-line b{font-variant-numeric:tabular-nums}
 .scene-result{position:absolute;left:10px;bottom:10px;max-width:53%;padding:7px 9px;border:1px solid #507b8d;border-radius:10px;background:#102e42eb;color:#d3edf5;font-size:11px;min-height:34px;text-align:left}.scene-result.good,.scene-result.viral{color:#9df4e3;border-color:#64b9ac}.scene-result.weak{color:#ffb6c4;border-color:#b2798b}
 @media(max-width:350px){.packaging-thumb{width:70px}.packaging-main button{padding:7px 6px}.cover-picker{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+.shop-switch{grid-template-columns:repeat(5,minmax(0,1fr))}
+.donate-hero{position:relative;overflow:hidden;background:linear-gradient(135deg,#183f43,#243049 68%,#312943);border-color:#407e85;padding:20px}
+.donate-hero h2,.donate-hero p,.donate-hero .tiny,.donate-hero .vip-mark{position:relative}.donate-hero p{color:#c6e2e4;margin:8px 0 14px;max-width:290px}
+.donate-glow{position:absolute;width:170px;height:170px;border:24px solid #6be5dc21;transform:rotate(-25deg);border-radius:38px;right:-50px;top:-35px}
+.vip-mark{display:inline-flex;vertical-align:middle;border:1px solid #aa91ee77;color:#d4c2ff;background:#8061bc28;border-radius:7px;padding:3px 6px;font-size:10px;font-weight:850;letter-spacing:.5px;margin-left:5px;line-height:1.2}.donate-hero .vip-mark{margin-left:0;margin-bottom:9px}
+.donate-section{margin:19px 0 10px}.donate-item{display:flex;align-items:center;gap:10px;padding:13px}.donate-icon{width:53px;flex:none}.donate-icon svg{display:block;width:100%}.donate-item h3{font-size:14px}.donate-item .subtext{font-size:12px;line-height:1.4;margin-top:3px}.donate-price{white-space:nowrap;flex:none;font-size:12px;padding:10px 9px}.donate-foot{margin:15px 3px}
+.admin-wide{width:100%;margin-top:12px}.admin-stat h2{margin:4px 0 0}.admin-user{display:flex;text-align:left;align-items:center;gap:8px;width:100%;color:var(--ink);background:transparent;padding:12px 4px;border-bottom:1px solid var(--line);border-radius:0}.admin-user.selected{background:#324d50;border-radius:10px;padding:12px 8px}.admin-user small,.admin-line small{display:block;color:var(--muted);font-size:11px;overflow-wrap:anywhere}.admin-line{padding:10px 0;border-bottom:1px solid var(--line);overflow-wrap:anywhere}.admin-edit{display:flex;flex-direction:column;gap:10px}.admin-edit select,.admin-edit input,#admin-key{width:100%;padding:11px;border:1px solid var(--line);background:var(--sub);color:var(--ink);border-radius:10px;font:inherit}.admin-edit a{color:var(--accent)}.admin-confirm{border:1px solid #62e4d775;border-radius:12px;padding:12px}.admin-confirm p{margin:7px 0}
+@media(max-width:350px){.donate-item{flex-wrap:wrap}.donate-price{margin-left:63px}.shop-switch button{font-size:10px}}
 </style>
 </head>
 <body>
@@ -399,7 +408,7 @@ async function api(action='state',extra={}){
  try{
  const res=await fetch('/api/blogger',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action,launch,demo:demoToken,...(profile?{vk_profile:profile}:{}),...extra}),signal:controller.signal});
  const result=await res.json();
- if(!res.ok)throw new Error(result.error||'Ошибка сервера');
+ if(!res.ok){if(res.status===403&&result.error==='Аккаунт заблокирован.'){data=null;closeModal();$('tabs').classList.add('hide');$('main').innerHTML='<div class="card empty"><h2>Аккаунт заблокирован</h2><p>Обратись к администратору игры.</p><button class="secondary" data-action="retry">Проверить доступ</button></div>';return false}throw new Error(result.error||'Ошибка сервера');}
  if(seq>=applied){const previous=data;applied=seq;data=result;data.received=Date.now();const news=(result.notices||[]).find(n=>!n.read&&(n.kind==='viral'||n.kind==='award')&&!(previous?.notices||[]).some(old=>old.id===n.id));if(previous&&news&&!modalMode&&action==='state'&&(news.kind==='viral'||news.kind==='award'))toast(news.title);if(action!=='state'&&result.message)toast(result.message);if(action==='publish'){const published=result.player.posts[0];showResult(published);}if(action==='rename')draftName=null;render();}
  ok=true;
  }catch(e){if(!data){$('main').innerHTML='<div class="card empty"><div class="symbol">⚠️</div><strong>Не удалось открыть студию</strong><p>'+esc(e.message)+'</p><button class="secondary" data-action="retry">Повторить</button></div>';}else if(action!=='state')toast(e.message||'Нет соединения',true)}
@@ -467,10 +476,10 @@ function heroIdentity(){
  const name=valid?'<a class="hero-name-link tiny" href="https://vk.com/id'+esc(vk.id)+'" target="_blank" rel="noopener noreferrer">'+esc(title)+' ↗</a>':'';
  return {picture,name};
 }
-function hero(){const s=stage();const percent=s.next?(p().subs-s.current[0])/(s.next[0]-s.current[0])*100:100;const who=heroIdentity();return '<div class="card hero"><div class="hero-top">'+who.picture+'<div class="grow"><h1>'+esc(p().name)+'</h1>'+who.name+'<div class="subtext">Место в рейтинге: '+number(data.place)+'</div></div><span class="status">'+esc(s.current[1])+'</span></div><div class="big">'+number(p().subs)+'</div><div class="subtext">Подписчики</div>'+bar(percent)+'<div class="split tiny"><span>'+esc(s.current[1])+'</span><span>'+(s.next?number(s.next[0])+' — '+esc(s.next[1]):'Высший уровень')+'</span></div></div>'}
+function hero(){const s=stage();const percent=s.next?(p().subs-s.current[0])/(s.next[0]-s.current[0])*100:100;const who=heroIdentity();return '<div class="card hero"><div class="hero-top">'+who.picture+'<div class="grow"><h1>'+esc(p().name)+vipBadge(p().vip)+'</h1>'+who.name+'<div class="subtext">Место в рейтинге: '+number(data.place)+'</div></div><span class="status">'+esc(s.current[1])+'</span></div><div class="big">'+number(p().subs)+'</div><div class="subtext">Подписчики</div>'+bar(percent)+'<div class="split tiny"><span>'+esc(s.current[1])+'</span><span>'+(s.next?number(s.next[0])+' — '+esc(s.next[1]):'Высший уровень')+'</span></div></div>'}
 function homeHero(){
  const st=stage(),who=heroIdentity(),percent=st.next?(p().subs-st.current[0])/(st.next[0]-st.current[0])*100:100;
- return '<div class="card hero hero-compact"><div class="hero-top">'+who.picture+'<div class="grow"><h1>'+esc(p().name)+'</h1>'+who.name+'<div class="subtext">#'+number(data.place)+' в топе</div></div></div><div class="hero-metric"><div class="big">'+compact(p().subs)+'</div><div class="subtext">Подписчики</div></div><div class="hero-progress">'+bar(percent)+'<div class="split tiny"><span>'+esc(st.current[1])+'</span><span>'+(st.next?number(st.next[0])+' — '+esc(st.next[1]):'Высший уровень')+'</span></div></div></div>';
+ return '<div class="card hero hero-compact"><div class="hero-top">'+who.picture+'<div class="grow"><h1>'+esc(p().name)+vipBadge(p().vip)+'</h1>'+who.name+'<div class="subtext">#'+number(data.place)+' в топе</div></div></div><div class="hero-metric"><div class="big">'+compact(p().subs)+'</div><div class="subtext">Подписчики</div></div><div class="hero-progress">'+bar(percent)+'<div class="split tiny"><span>'+esc(st.current[1])+'</span><span>'+(st.next?number(st.next[0])+' — '+esc(st.next[1]):'Высший уровень')+'</span></div></div></div>';
 }
 function energy(){return '<div class="card energy"><div class="split"><h3><svg class="energy-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="m13 2-9 12h7l-1 8 10-13h-7z"/></svg>Энергия</h3><span class="energy-text" id="energy-count">'+p().energy+'/100</span></div>'+bar(p().energy)+'<div class="subtext" id="energy-timer">'+(p().energy===100?'Полностью восстановлена':'+1 каждые '+data.energy_period+' сек')+'</div></div>'}
 function trends(){return '<div class="quick-trends"><span class="tiny">ТРЕНДЫ ×1,2</span>'+data.trends.map(t=>{const g=findGenre(t);return '<button class="pill" data-action="compose" data-item="'+g.id+'"><span class="mini-cover" style="'+coverStyle(g)+'"></span>'+esc(g.name)+'</button>'}).join('')+'</div>'}
@@ -740,10 +749,95 @@ function medalCard(){
  const m=p().tournament_medals||{};
  return '<div class="card"><h3>Турнирные достижения</h3><div class="prize-grid">'+[1,2,3].map(k=>'<div class="prize-cell"><span>'+placeMark(k)+'</span><b>'+number(m[k]||0)+'</b><small>'+k+' место</small></div>').join('')+'</div></div>';
 }
+const vipBadge=on=>on?'<span class="vip-mark">VIP</span>':'';
+const voteLabel=n=>number(n)+' '+(n%100>=11&&n%100<=14?'голосов':n%10===1?'голос':n%10>=2&&n%10<=4?'голоса':'голосов');
+let donateBusy=false,adminKey='',adminData=null,adminSelected='',adminBusy=false,adminPending=null,adminGeneration=0;
+function donateIcon(item){
+ const color=/^#[0-9a-f]{6}$/i.test(item.color)?item.color:'#62e4d7';
+ const shape=item.vip?'<path d="M18 45 12 22l16 10 8-18 8 18 16-10-6 23Z" fill="currentColor"/><path d="M20 52h32" stroke="currentColor" stroke-width="5" stroke-linecap="round"/>':item.cash?'<rect x="12" y="21" width="48" height="32" rx="8" fill="currentColor" opacity=".8"/><circle cx="36" cy="37" r="11" fill="#203936"/><path d="M33 44V29h5a5 5 0 0 1 0 10h-8m0 4h13" stroke="currentColor" fill="none" stroke-width="2.5" stroke-linecap="round"/>':'<rect x="15" y="12" width="42" height="48" rx="7" stroke="currentColor" stroke-width="3" fill="none"/><path d="m23 47 10-13 8 7 9-17" stroke="currentColor" fill="none" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/><circle cx="25" cy="24" r="4" fill="currentColor"/>';
+ return '<svg viewBox="0 0 72 72" aria-hidden="true" style="color:'+color+'"><rect width="72" height="72" rx="17" fill="currentColor" opacity=".13"/>'+shape+'</svg>';
+}
+function donationPanel(){
+ const d=data.donation;if(!d)return headerTitle('Донат','Магазин пока недоступен.');
+ const enabled=d.mode==='live'||d.mode==='test';
+ const groups=[['Оформление канала',d.catalog.filter(i=>!i.cash)],['Игровой баланс',d.catalog.filter(i=>i.cash)]];
+ return '<div class="card donate-hero"><div class="donate-glow"></div><span class="vip-mark">VIP</span><h2>Сделай студию своей</h2><p>Эксклюзивное оформление и игровые рубли. Покупки за голоса ВК.</p><div class="tiny">'+(d.mode==='test'?'Тестовый режим · игровой баланс не изменяется':enabled?'Оплата через ВКонтакте':'Оплата пока выключена')+'</div></div>'+
+ (d.debt?'<div class="card"><strong>Остаток возврата: '+money(d.debt)+'</strong><p class="tiny">Погашается из следующих начислений игровых рублей.</p></div>':'')+
+ groups.map(([title,items])=>'<h3 class="donate-section">'+title+'</h3>'+items.map(i=>'<div class="card donate-item"><div class="donate-icon">'+donateIcon(i)+'</div><div class="grow"><h3>'+esc(i.name)+'</h3><div class="subtext">'+esc(i.desc)+'</div></div><button class="secondary donate-price" data-action="donate_buy" data-item="'+esc(i.id)+'" '+(!enabled||i.owned||donateBusy?'disabled':'')+'>'+(i.owned?'Куплено':voteLabel(i.price))+'</button></div>').join('')).join('')+
+ '<div class="tiny donate-foot">Косметика и VIP не увеличивают охваты. Игровые рубли нельзя обменять на реальные деньги.</div>'+
+ (d.orders?.length?'<div class="card"><h3>История покупок</h3>'+d.orders.map(o=>'<div class="split admin-line"><span>'+esc(d.catalog.find(i=>i.id===o.sku)?.name||o.sku)+'<small class="subtext">'+(o.mode==='test'?'Тест · ':'')+(o.state==='refunded'?'Возврат':'Подтверждено')+'</small></span><b>'+voteLabel(o.price)+'</b></div>').join('')+'</div>':'');
+}
+async function buyDonation(sku){
+ if(donateBusy||!data?.donation||!['live','test'].includes(data.donation.mode))return;
+ const item=data.donation.catalog.find(i=>i.id===sku);
+ if(!item||item.owned)return;
+ if(!window.vkBridge?.send){toast('Открой игру во ВКонтакте для оплаты.',true);return}
+ donateBusy=true;render();
+ try{
+  await window.vkBridge.send('VKWebAppShowOrderBox',{type:'item',item:sku});
+  toast('Проверяем подтверждение ВК. Покупка появится в истории.');
+  await api('state');
+ }catch(e){toast('Оплата отменена или недоступна.',true)}
+ finally{donateBusy=false;render()}
+}
+function showAdmin(){
+ if(!data?.admin)return;
+ modalOpen=false;setMode('admin');$('modal').classList.remove('hide');drawAdmin();
+}
+function resetAdmin(){adminGeneration++;adminKey='';adminData=null;adminSelected='';adminPending=null;adminBusy=false}
+function drawAdmin(){
+ if(modalMode!=='admin')return;
+ const d=adminData;const selected=d?.users.find(u=>u.id===adminSelected);
+ const head='<div class="split"><h2 id="modal-title">Панель администратора</h2><button class="close" data-action="close" aria-label="Закрыть">✕</button></div>';
+ if(!d){$('modal-body').innerHTML=head+'<div class="card"><h3>Вход владельца</h3><p class="subtext">Введи отдельный ключ администратора.</p><input id="admin-key" type="password" maxlength="512" autocomplete="off" placeholder="Ключ доступа"><button class="primary admin-wide" data-action="admin_login" '+(adminBusy?'disabled':'')+'>Войти</button></div>';return}
+ const stats=[['Игроков',d.players],['Блокировок',d.blocked],['Покупок',d.orders],['Голосов',d.votes]];
+ $('modal-body').innerHTML=head+'<div class="tiny">Оплата: '+esc(({off:'выключена',test:'тестовая',live:'включена'})[d.mode]||'выключена')+'</div><div class="grid2">'+stats.map(([n,v])=>'<div class="card admin-stat"><div class="subtext">'+n+'</div><h2>'+number(v)+'</h2></div>').join('')+'</div>'+
+ '<div class="card"><div class="split"><h3>Игроки</h3><button class="link-btn" data-action="admin_reload">Обновить</button></div><div class="profile-form"><input id="admin-search" maxlength="100" placeholder="VK ID, имя, канал" value="'+esc(d.query)+'"><button class="secondary" data-action="admin_search">Найти</button></div>'+
+ (d.users.length?d.users.map(u=>'<button class="admin-user '+(u.id===adminSelected?'selected':'')+'" data-action="admin_select" data-item="'+esc(u.id)+'"><div class="grow"><strong>'+esc((u.profile.first_name||'')+' '+(u.profile.last_name||'')).trim()+'</strong><div>'+esc(u.name)+vipBadge(u.vip)+'</div><small>'+esc(u.id)+' · '+number(u.subs)+' подп. · '+money(u.cash)+'</small></div><span>'+(u.banned?'Заблокирован':'›')+'</span></button>').join(''):'<p class="tiny">Никого не найдено.</p>')+
+ '<div class="split"><button class="secondary" data-action="admin_prev" '+(d.page===0?'disabled':'')+'>‹</button><span class="tiny">Страница '+number(d.page+1)+' · '+number(d.total)+' игроков</span><button class="secondary" data-action="admin_next" '+((d.page+1)*20>=d.total?'disabled':'')+'>›</button></div></div>'+
+ (selected?'<div class="card admin-edit"><div class="split"><h3>Управление игроком</h3><a href="https://vk.com/id'+esc(selected.id.slice(3))+'" target="_blank" rel="noopener noreferrer">ВК ↗</a></div><strong>'+esc(selected.name)+' · '+esc(selected.id)+'</strong><div class="tiny">Баланс '+money(selected.cash)+' · '+number(selected.subs)+' подп. · '+number(selected.energy)+' эн.</div>'+
+ (adminPending?'<div class="admin-confirm"><strong>Подтвердить операцию?</strong><p>'+esc(adminPending.label)+'</p><p class="tiny">'+esc(adminPending.reason)+'</p><div class="split"><button class="secondary" data-action="admin_cancel">Отмена</button><button class="primary" data-action="admin_confirm" '+(adminBusy?'disabled':'')+'>Подтвердить</button></div></div>':
+ '<label class="tiny" for="admin-field">Что изменить</label><select id="admin-field"><option value="cash">Игровые рубли</option><option value="subs">Подписчики</option><option value="energy">Энергия</option></select><input id="admin-delta" type="number" step="1" placeholder="Количество: +500 или −500"><input id="admin-reason" maxlength="200" placeholder="Причина (обязательно)"><div class="split"><button class="secondary" data-action="admin_adjust">Изменить</button><button class="secondary" data-action="'+(selected.banned?'admin_unban':'admin_ban')+'">'+(selected.banned?'Разблокировать':'Заблокировать')+'</button></div>')+'</div>':'')+
+ '<div class="card"><h3>Последние покупки</h3>'+ (d.purchases.length?d.purchases.map(o=>'<div class="admin-line"><b>'+esc(o.receiver)+' · '+esc(o.sku)+'</b><small>'+voteLabel(o.price)+' · '+(o.mode==='test'?'тест · ':'')+(o.state==='refunded'?'возврат':'подтверждено')+'</small></div>').join(''):'<p class="tiny">Покупок пока нет.</p>')+'</div><div class="card"><h3>Журнал действий</h3>'+(d.audit.length?d.audit.map(a=>'<div class="admin-line"><b>'+esc(a.operator)+' → '+esc(a.target)+'</b><small>'+esc(a.action)+' · '+esc(a.reason)+'</small><small>'+new Date(a.created*1000).toLocaleString('ru-RU')+'</small></div>').join(''):'<p class="tiny">Нет действий.</p>')+'</div><button class="secondary admin-wide" data-action="admin_logout">Выйти из админки</button>';
+}
+async function adminFetch(cmd,extra={}){
+ if(adminBusy||!adminKey)return false;
+ const generation=adminGeneration;
+ adminBusy=true;document.querySelectorAll('#modal-body [data-action^="admin_"]').forEach(x=>x.disabled=true);
+ const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),12000);
+ try{
+  const res=await fetch('/api/blogger',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:cmd,launch,admin_key:adminKey,query:adminData?.query||'',page:adminData?.page||0,...extra}),signal:controller.signal});
+  const result=await res.json();
+  if(generation!==adminGeneration)return false;
+  if(!res.ok){if(res.status===403){toast(result.error||'Доступ запрещён.',true);resetAdmin();drawAdmin();return false}throw new Error(result.error||'Ошибка сервера')}
+  adminData=result;adminPending=null;if(result.message)toast(result.message);return true;
+ }catch(e){if(generation===adminGeneration)toast(e.message||'Нет соединения',true);return false}
+ finally{clearTimeout(timeout);if(generation===adminGeneration){adminBusy=false;drawAdmin()}}
+}
+async function adminClick(a,b){
+ if(adminBusy)return;
+ if(a==='admin_open'){showAdmin();return}
+ if(a==='admin_login'){adminKey=$('admin-key').value;if(adminKey.length<20){toast('Проверь ключ доступа.',true);return}await adminFetch('admin_dashboard');return}
+ if(a==='admin_logout'){resetAdmin();closeModal();return}
+ if(a==='admin_select'){adminSelected=b.dataset.item;adminPending=null;drawAdmin();document.querySelector('.admin-edit')?.scrollIntoView?.({block:'nearest'});return}
+ if(a==='admin_search'){adminSelected='';adminPending=null;await adminFetch('admin_dashboard',{query:$('admin-search').value,page:0});return}
+ if(a==='admin_reload'||a==='admin_prev'||a==='admin_next'){adminSelected='';adminPending=null;await adminFetch('admin_dashboard',{page:adminData.page+(a==='admin_next'?1:a==='admin_prev'?-1:0)});return}
+ if(a==='admin_cancel'){adminPending=null;drawAdmin();return}
+ if(a==='admin_confirm'&&adminPending){const pending=adminPending;const success=await adminFetch(pending.cmd,pending.args);if(success)await api('state');return}
+ if(['admin_adjust','admin_ban','admin_unban'].includes(a)){
+  const reason=$('admin-reason').value.trim();if(reason.length<3){toast('Укажи причину действия.',true);return}
+  const args={target:adminSelected,reason,request_id:crypto.randomUUID()};
+  let label=a==='admin_ban'?'Заблокировать игрока':'Разблокировать игрока';
+  if(a==='admin_adjust'){const field=$('admin-field').value,delta=Number($('admin-delta').value);if(!Number.isInteger(delta)||!delta||Math.abs(delta)>1000000){toast('Укажи ненулевое целое число до 1 000 000.',true);return}args.field=field;args.delta=delta;label=({cash:'Рубли',subs:'Подписчики',energy:'Энергия'})[field]+': '+(delta>0?'+':'')+number(delta)}
+  adminPending={cmd:a,args,label,reason};drawAdmin();
+  document.querySelector('.admin-edit')?.scrollIntoView?.({block:'nearest'});
+ }
+}
+
 function shop(){
- const options=[['gear','Техника'],['team','Команда'],['brands','Бренды'],['studio','Студия']];
+ const options=[['gear','Техника'],['team','Команда'],['brands','Бренды'],['studio','Студия'],['donate','Донат']];
  const nav='<div class="shop-switch" aria-label="Раздел магазина">'+options.map(([id,label])=>'<button data-shop-mode="'+id+'" class="'+(shopMode===id?'active':'')+'" aria-pressed="'+(shopMode===id)+'">'+label+'</button>').join('')+'</div>';
- return nav+({gear:gearPanel,team:teamPanel,brands:()=>headerTitle('Рекламные предложения','Бренды предлагают условия, сроки и награды.')+brandPanel()+adPanel(),studio:studioPanel}[shopMode]||gearPanel)();
+ return nav+({gear:gearPanel,team:teamPanel,brands:()=>headerTitle('Рекламные предложения','Бренды предлагают условия, сроки и награды.')+brandPanel()+adPanel(),studio:studioPanel,donate:donationPanel}[shopMode]||gearPanel)();
 }
 const failedRankPhotos=new Set();
 function rankAvatarURL(raw){
@@ -776,7 +870,7 @@ function rankCard(r,weekly=false){
  const photo=hasName?(rankAvatarURL(vkInfo.photo_200)||rankAvatarURL(vkInfo.photo_100)):'';
  const href=match?'https://vk.com/id'+match[1]:'';
  const avatar='<div class="avatar" aria-hidden="true">'+esc(fullName.slice(0,1).toUpperCase())+(photo&&!failedRankPhotos.has(photo)?'<img class="rank-photo" src="'+esc(photo)+'" alt="" referrerpolicy="no-referrer" loading="lazy" decoding="async">':'')+'</div>';
- const title=esc(fullName)+(r.mine?' (ты)':'')+(href?'<span class="rank-external" aria-hidden="true">↗</span>':'');
+ const title=esc(fullName)+vipBadge(r.vip)+(r.mine?' (ты)':'')+(href?'<span class="rank-external" aria-hidden="true">↗</span>':'');
  const subtitle=hasName?esc(r.name):href?'ВК · имя ещё не загружено':r.mine?'Твой канал':'Блогер';
  const identity=avatar+'<div class="grow"><h3 class="rank-name">'+title+'</h3><div class="subtext rank-channel">'+subtitle+'</div></div>';
  const link=href?'<a class="rank-identity" href="'+href+'" target="_blank" rel="noopener noreferrer" aria-label="Открыть профиль ВК: '+esc(fullName)+'">'+identity+'</a>':'<div class="rank-identity">'+identity+'</div>';
@@ -814,7 +908,7 @@ function ranking(){
  const list=rows.map(r=>rankCard(r,weekly)).join('');
  return headerTitle('Топ блогеров','Соревнуйся с другими авторами.')+controls+(weekly?tournamentPanel():'')+period+podium(rows,weekly)+(rows.length?titleRow('Все участники'):'')+(weekly?'<p class="subtext">Рейтинг участников твоей лиги. Учитываются новые ролики, включая продвижение и офлайн-охват до конца недели. Сброс в понедельник 00:00 UTC.</p>':'')+list+(!list?'<div class="card empty">Рейтинг лиги пока пуст. Опубликуй первый ролик этой недели.</div>':'')+(weekly?tournamentResults():'')+(!weekly?titleRow('Батлы и коллаборации')+boostStrip()+invites+battles+(!battles?'<div class="card"><h3>⚔ Вызови соперника</h3><p class="subtext">Батлы от 100 подписчиков, против каналов похожего размера. Первый ролик каждого участника, 24 часа. Приз зависит от размера меньшего канала и фиксируется при вызове. Оба должны опубликовать видео.</p></div>':''):'')+'<p class="subtext">Рейтинг обновляется при активности игроков.</p>';
 }
-function profilePage(){const s=stage();return headerTitle('Профиль','Твой канал и карьерные достижения.')+hero()+'<div class="card"><h3>Название канала</h3><div class="profile-form" style="margin-top:11px"><input maxlength="24" id="channel-name" aria-label="Название канала" value="'+esc(draftName??p().name)+'"><button class="secondary" data-action="rename">Сохранить</button></div>'+'</div>'+soundPanel()+reputationCard()+plaquesPanel()+specialtiesPage()+medalCard()+leagueInfo()+'<div class="grid2"><div class="card"><div class="subtext">Доход канала</div><h2 class="total-gain">'+money(p().revenue)+'</h2></div><div class="card"><div class="subtext">Комментариев</div><h2>'+number(p().comments)+'</h2></div><div class="card"><div class="subtext">Событий завершено</div><h2>'+number(p().events_done||0)+'</h2></div><div class="card"><div class="subtext">Оборудование</div><h2>'+(p().gear+1)+'/'+data.gear.length+'</h2></div><div class="card"><div class="subtext">Батлов сыграно</div><h2>'+number(p().battles_played||0)+'</h2></div><div class="card"><div class="subtext">Побед в батлах</div><h2 class="total-gain">'+number(p().battle_wins||0)+'</h2></div><div class="card"><div class="subtext">Сотрудников</div><h2>'+number((p().team||[]).length)+'/'+(data.team||[]).length+'</h2></div><div class="card"><div class="subtext">Персональных контрактов</div><h2>'+number(p().brands_done||0)+'</h2></div><div class="card"><div class="subtext">Недельных целей</div><h2>'+number(p().weekly_goals_done||0)+'</h2></div></div>'+titleRow('Карьера')+'<div class="card">'+data.stages.map((a,i)=>'<div class="stage '+(i<s.i?'done':i===s.i?'current':'')+'"><span class="circle">'+(i<s.i?'✓':i+1)+'</span><span>'+esc(a[1])+'</span><span class="subtext">'+number(a[0])+'</span></div>').join('')+'</div>'}
+function profilePage(){const s=stage();return headerTitle('Профиль','Твой канал и карьерные достижения.')+hero()+(data.admin?'<div class="card"><button class="secondary admin-wide" data-action="admin_open">Панель администратора</button></div>':'')+'<div class="card"><h3>Название канала</h3><div class="profile-form" style="margin-top:11px"><input maxlength="24" id="channel-name" aria-label="Название канала" value="'+esc(draftName??p().name)+'"><button class="secondary" data-action="rename">Сохранить</button></div>'+'</div>'+soundPanel()+reputationCard()+plaquesPanel()+specialtiesPage()+medalCard()+leagueInfo()+'<div class="grid2"><div class="card"><div class="subtext">Доход канала</div><h2 class="total-gain">'+money(p().revenue)+'</h2></div><div class="card"><div class="subtext">Комментариев</div><h2>'+number(p().comments)+'</h2></div><div class="card"><div class="subtext">Событий завершено</div><h2>'+number(p().events_done||0)+'</h2></div><div class="card"><div class="subtext">Оборудование</div><h2>'+(p().gear+1)+'/'+data.gear.length+'</h2></div><div class="card"><div class="subtext">Батлов сыграно</div><h2>'+number(p().battles_played||0)+'</h2></div><div class="card"><div class="subtext">Побед в батлах</div><h2 class="total-gain">'+number(p().battle_wins||0)+'</h2></div><div class="card"><div class="subtext">Сотрудников</div><h2>'+number((p().team||[]).length)+'/'+(data.team||[]).length+'</h2></div><div class="card"><div class="subtext">Персональных контрактов</div><h2>'+number(p().brands_done||0)+'</h2></div><div class="card"><div class="subtext">Недельных целей</div><h2>'+number(p().weekly_goals_done||0)+'</h2></div></div>'+titleRow('Карьера')+'<div class="card">'+data.stages.map((a,i)=>'<div class="stage '+(i<s.i?'done':i===s.i?'current':'')+'"><span class="circle">'+(i<s.i?'✓':i+1)+'</span><span>'+esc(a[1])+'</span><span class="subtext">'+number(a[0])+'</span></div>').join('')+'</div>'}
 function render(){
  if(!data)return;
  const name=document.activeElement?.id==='channel-name';if(name&&tab==='profile')return;
@@ -852,7 +946,7 @@ function drawModal(){if(!modalOpen||modalMode!=='compose'||!data)return;
  $('modal-body').innerHTML='<div class="compose-head"><div class="split"><h2 id="modal-title">Новое видео</h2><button class="close" data-action="close" aria-label="Закрыть">✕</button></div><p class="subtext">Выбери жанр, формат и подачу.</p></div><div class="compose-scroll"><div class="small-title">Жанр</div><div class="choices">'+data.genres.map(g=>'<button class="choice '+(genre===g.id?'selected':'')+'" data-genre="'+g.id+'" aria-pressed="'+(genre===g.id)+'"><span class="cover-icon" style="'+coverStyle(g)+'"></span>'+esc(g.name)+(data.trends.includes(g.id)?'<small class="hot">Тренд</small>':'')+'<small>Ур. '+getSpecialty(g.id).level+(getSpecialty(g.id).bonus?' · +'+getSpecialty(g.id).bonus+'%':'')+'</small>'+'</button>').join('')+'</div>'+packagingPanel()+creativeChoices()+'<div class="small-title">Формат</div><div class="formats">'+data.formats.map((x,i)=>'<button class="format '+(format===x.id?'selected':'')+'" data-format="'+x.id+'" aria-pressed="'+(format===x.id)+'"><span class="format-icon">'+['ϟ','▷','●'][i]+'</span><span class="grow">'+esc(x.name)+'<small>Набирает просмотры до '+minutes(x.duration)+'.</small></span><span>'+x.energy+' эн.</span></button>').join('')+'</div>'+((p().boost||p().studio_boost)?'<div class="notice">Бонус охвата активен ×1,25</div>':'')+'</div><div class="compose-footer"><p class="subtext">Энергия: '+p().energy+'/100</p><button class="main-btn" data-action="publish" '+(p().energy<f.energy||busy||publishWait()>0||!validPackaging()?'disabled':'')+'>'+(publishWait()>0?'Следующий ролик через '+publishWait()+' сек':'Опубликовать · '+f.energy+' эн.')+'</button></div>';
  const pane=$('modal-body').querySelector('.compose-scroll');if(pane)pane.scrollTop=scroll;
 }
-function closeModal(){activeDetail=null;modalOpen=false;setMode('');$('modal').classList.add('hide');$('modal-body').innerHTML=''}
+function closeModal(){if(modalMode==='admin')resetAdmin();activeDetail=null;modalOpen=false;setMode('');$('modal').classList.add('hide');$('modal-body').innerHTML=''}
 function showEvent(){const e=data.event;if(!e){closeModal();return}const g=findGenre(e.genre);modalOpen=false;setMode('event');$('modal').classList.remove('hide');$('modal-body').innerHTML='<div class="split"><span class="event-type">СОБЫТИЕ СТУДИИ</span><button class="close" data-action="close" aria-label="Закрыть">✕</button></div><div class="detail-cover" style="'+coverStyle(g,2)+'"><div class="cover-title">'+esc(e.title)+'</div></div><h2 id="modal-title">'+esc(e.title)+'</h2><p class="subtext">'+esc(e.desc)+'</p><div class="event-options">'+e.options.map(o=>'<button class="event-option" data-action="event" data-item="'+esc(e.id)+'" data-option="'+esc(o.id)+'" '+(p().energy<o.energy?'disabled':'')+'><strong>'+esc(o.title)+'</strong><div class="reward-line"><span>'+(o.energy?o.energy+' эн.':'Без затрат энергии')+'</span>'+(o.cash?'<b>+'+money(o.cash)+'</b>':'')+(o.boost?'<b>×1,25 на '+o.boost+' видео</b>':'')+'</div></button>').join('')+'</div><div class="event-info">Энергия: '+p().energy+'/100 · Награда начисляется после выбора.</div><button class="link-btn" style="width:100%" data-action="skip_event" data-item="'+esc(e.id)+'">Пропустить событие</button>';$('modal').querySelector('.close').focus();}
 function qualityResult(v){
  if(!v.reputation_done||!v.quality)return '';
@@ -900,6 +994,8 @@ document.addEventListener('click',async e=>{const b=e.target.closest('button');i
  if(b.dataset.series!==undefined){seriesId=b.dataset.series;drawModal();return}
  if(b.dataset.format){format=b.dataset.format;drawModal();return}
  const a=b.dataset.action;if(!a)return;
+ if(a==='donate_buy'){await buyDonation(b.dataset.item);return}
+ if(a.startsWith('admin_')){await adminClick(a,b);return}
  if(a==='sound_toggle'){soundEnabled=!soundEnabled;try{localStorage.setItem('blogger-sound',soundEnabled?'on':'off')}catch{};if(soundEnabled)playSound();render();return}
  if(a==='onboard_close'){onboardingHidden=true;render();return}
  playSound(a==='publish'||a==='season_claim'||a==='decor_buy');

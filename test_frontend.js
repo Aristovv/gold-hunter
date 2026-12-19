@@ -340,3 +340,34 @@ if(process.env.STUDIO_QA_DIR){
   }
 }
 console.log('Version 12 render tests passed.');
+state.version=13;state.admin=false;state.player.vip=true;
+state.donation={mode:'off',debt:0,catalog:[
+ {id:'vip_forever',name:'VIP навсегда',desc:'Толстовка',price:15,vip:true,cash:0,color:'#9b78e9',owned:false,decor:['vip_hood']},
+ {id:'cash_5000',name:'5 000 ₽',desc:'Игровые рубли',price:10,vip:false,cash:5000,color:'#60c5a5',owned:false,decor:[]}
+],orders:[]};
+vm.runInContext('tab="shop";shopMode="donate";render()',context);
+let donationHtml=document.getElementById('main').innerHTML;
+assert(donationHtml.includes('Оплата пока выключена'));
+assert(donationHtml.includes('data-item="vip_forever" disabled'));
+state.donation.mode='live';
+vm.runInContext('render()',context);
+donationHtml=document.getElementById('main').innerHTML;
+assert(donationHtml.includes('15 голосов'));
+assert(!donationHtml.includes('data-item="vip_forever" disabled'));
+state.donation.catalog[0].owned=true;
+vm.runInContext('render()',context);
+assert(document.getElementById('main').innerHTML.includes('Куплено'));
+vm.runInContext('tab="profile";render()',context);
+assert(!document.getElementById('main').innerHTML.includes('data-action="admin_open"'));
+assert(document.getElementById('main').innerHTML.includes('class="vip-mark"'));
+state.admin=true;
+vm.runInContext('render();showAdmin()',context);
+assert(document.getElementById('main').innerHTML.includes('data-action="admin_open"'));
+assert(document.getElementById('modal-body').innerHTML.includes('type="password"'));
+vm.runInContext(`adminData={mode:"test",query:"",page:0,total:1,players:1,blocked:0,orders:0,votes:0,audit:[],purchases:[],users:[{id:"vk:100",name:"<svg>",profile:{first_name:"Иван",last_name:"Иванов"},subs:5,cash:500,energy:100,videos:0,banned:false}]};adminSelected="vk:100";drawAdmin()`,context);
+assert(document.getElementById('modal-body').innerHTML.includes('Управление игроком'));
+assert(document.getElementById('modal-body').innerHTML.includes('&lt;svg&gt;'));
+assert(document.getElementById('modal-body').innerHTML.includes('data-action="admin_ban"'));
+vm.runInContext('adminKey="test";closeModal()',context);
+assert.strictEqual(vm.runInContext('adminKey',context),'');
+console.log('Version 13 donation and admin render tests passed.');

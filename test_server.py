@@ -288,7 +288,7 @@ class GameTest(unittest.TestCase):
         s.refresh(self.p,self.now+2)
         self.assertTrue(self.p["notices"][0]["read"])
         state=s.public_state(self.db,self.uid,self.p,self.now)
-        self.assertEqual(state["version"],12)
+        self.assertEqual(state["version"],13)
         self.assertEqual(sum(a["earned"] for a in state["plaques"]),2)
 
     def test_v9_view_alerts_and_stable_comments(self):
@@ -883,5 +883,95 @@ class GameTest(unittest.TestCase):
                 self.assertEqual(tuple(db.execute("SELECT league,reward,claimed FROM tournament_results").fetchone()),("legacy",1500,0))
                 self.assertEqual(tuple(db.execute("SELECT prize_win,prize_draw,prize_loss FROM battles").fetchone()),(500,200,100))
         finally:s.DB=old_db
+
+
+
+class PaymentAdminTest(unittest.TestCase):
+    def setUp(self):
+        GameTest.setUp(self)
+        self.config={k:getattr(s,k) for k in ("SECRET","ADMIN_IDS","ADMIN_KEY","PAYMENT_MODE","PAYMENT_SECRET","PAYMENT_TEST_IDS")}
+        s.SECRET="launch-test-secret";s.ADMIN_IDS=frozenset({self.uid});s.ADMIN_KEY="admin-test-key-at-least-20";s.PAYMENT_MODE="live";s.PAYMENT_SECRET="payment-secret-test";s.PAYMENT_TEST_IDS=frozenset({self.uid})
+
+    def tearDown(self):
+        for k,v in self.config.items():setattr(s,k,v)
+        GameTest.tearDown(self)
+
+    def callback(self,**params):
+        fields=dict(notification_type="order_status_change",app_id=s.APP_ID,user_id="100",receiver_id="100",order_id="123",status="chargeable",item="cash_5000",item_price="10",**{})
+        fields.update(params)
+        fields["sig"]=hashlib.md5(("".join(k+"="+v for k,v in sorted(fields.items()))+s.PAYMENT_SECRET).encode()).hexdigest()
+        return s.payment_callback(self.db,fields,self.now)
+
+    def test_orders_replay_refund_and_debt(self):
+        quote=self.callback(notification_type="get_item")
+        self.assertEqual(quote["response"]["price"],10)
+        self.assertIn("error",self.callback(item_price="1"))
+        receipt=self.callback()
+        self.assertIn("response",receipt)
+        self.assertEqual(self.callback(),receipt)
+        player=s.load_player(self.db,self.uid,self.now)
+        self.assertEqual(player["cash"],5500)
+        player["cash"]=30;s.save_player(self.db,self.uid,player)
+        s.PAYMENT_MODE="off"
+        self.assertEqual(self.callback(status="refunded"),receipt)
+        player=s.load_player(self.db,self.uid,self.now)
+        self.assertEqual((player["cash"],player["donation_debt"]),(0,4970))
+        self.assertEqual(self.callback(status="refunded"),receipt)
+        self.assertIn("error",self.callback())
+        player["cash"]=100;s.collect_debt(player)
+        self.assertEqual((player["cash"],player["donation_debt"]),(0,4870))
+        self.assertIn("error",self.callback(order_id="124"))
+
+    def test_vip_and_cosmetics(self):
+        receipt=self.callback(item="vip_forever",item_price="15")
+        self.assertIn("response",receipt)
+        p=s.load_player(self.db,self.uid,self.now)
+        self.assertTrue(p["vip"])
+        self.assertIn("vip_hood",p["decor_owned"])
+        self.assertIn("error",self.callback(order_id="124",item="vip_forever",item_price="15"))
+        s.action(self.db,self.uid,p,dict(action="decor_equip",item="vip_hood"),self.now)
+        s.save_player(self.db,self.uid,p)
+        self.assertEqual(self.callback(item="vip_forever",item_price="15",status="refunded"),receipt)
+        p=s.load_player(self.db,self.uid,self.now)
+        self.assertFalse(p["vip"]);self.assertNotIn("vip_hood",p["decor_owned"]);self.assertNotIn("hood",p["decor_equipped"])
+        with self.assertRaises(s.GameError):s.action(self.db,self.uid,p,dict(action="decor_buy",item="vip_hood"),self.now)
+
+    def test_test_mode_no_live_grant(self):
+        s.PAYMENT_MODE="test"
+        self.assertIn("error",self.callback())
+        receipt=self.callback(notification_type="order_status_change_test")
+        self.assertIn("response",receipt)
+        self.assertEqual(s.load_player(self.db,self.uid,self.now)["cash"],500)
+        s.PAYMENT_MODE="live"
+        self.assertNotEqual(self.callback(),receipt)
+        self.assertEqual(s.load_player(self.db,self.uid,self.now)["cash"],5500)
+        self.assertEqual(self.callback(notification_type="order_status_change_test",status="refunded"),receipt)
+        self.assertEqual(s.load_player(self.db,self.uid,self.now)["cash"],5500)
+
+    def test_authentication_and_mismatches(self):
+        self.assertFalse(s.admin_authorized("demo:100",s.ADMIN_KEY))
+        self.assertFalse(s.admin_authorized("vk:101",s.ADMIN_KEY))
+        self.assertFalse(s.admin_authorized(self.uid,"bad"))
+        self.assertTrue(s.admin_authorized(self.uid,s.ADMIN_KEY))
+        self.assertIn("error",s.payment_callback(self.db,{"sig":"неверная"},self.now))
+        self.assertIn("error",self.callback(receiver_id="101"))
+        self.assertIn("error",self.callback(app_id="1"))
+        self.assertIn("error",self.callback(item="unknown"))
+        self.assertIn("error",self.callback(user_id="101",receiver_id="101"))
+
+    def test_admin_adjust_ban_audit_and_search(self):
+        uid="vk:101";p=s.new_player(uid,self.now);p["name"]="Русский канал";s.refresh(p,self.now);s.save_player(self.db,uid,p)
+        self.assertEqual(s.admin_action(self.db,self.uid,dict(action="admin_dashboard",query="РУССКИЙ"),self.now)["total"],1)
+        cmd=dict(action="admin_adjust",target=uid,field="cash",delta=500,reason="Компенсация",request_id="11111111-1111-1111-1111-111111111111")
+        s.admin_action(self.db,self.uid,cmd,self.now);s.admin_action(self.db,self.uid,cmd,self.now)
+        self.assertEqual(s.load_player(self.db,uid,self.now)["cash"],1000)
+        with self.assertRaises(s.GameError):s.admin_action(self.db,self.uid,dict(cmd,delta=501),self.now)
+        with self.assertRaises(s.GameError):s.admin_action(self.db,self.uid,dict(cmd,request_id="22222222-2222-2222-2222-222222222222",delta=-1001),self.now)
+        s.admin_action(self.db,self.uid,dict(action="admin_ban",target=uid,reason="Нарушение",request_id="33333333-3333-3333-3333-333333333333"),self.now)
+        self.assertTrue(s.banned(self.db,uid))
+        self.assertIn("error",self.callback(user_id="101",receiver_id="101"))
+        self.assertEqual(self.db.execute("SELECT COUNT(*) FROM admin_log").fetchone()[0],2)
+        s.admin_action(self.db,self.uid,dict(action="admin_unban",target=uid,reason="Проверено",request_id="44444444-4444-4444-4444-444444444444"),self.now)
+        self.assertFalse(s.banned(self.db,uid))
 
 if __name__=="__main__":unittest.main()
