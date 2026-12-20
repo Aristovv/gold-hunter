@@ -9,7 +9,8 @@ from unittest.mock import patch
 import server
 from vk_chat_bot import (Bot, VK, VKError, read_stats, report, DONUT_URL,
                          read_ranking, ranking_report, GrowthHistory,
-                         growth_report, forecast_report, DAY, HISTORY_TTL)
+                         growth_report, forecast_report, DAY, HISTORY_TTL,
+                         read_detail_report, analytics_report, comparison_report, DETAIL_COMMANDS, PRO_COMMANDS)
 
 
 class FakeVK:
@@ -272,6 +273,131 @@ class TestBot(unittest.TestCase):
         self.assertEqual(self.vk.checked, [8])
         self.assertIn("🔒", self.vk.sent[-1][1])
 
+    def test_extended_commands_gate_all_details_and_comparison(self):
+        for command in sorted(DETAIL_COMMANDS | {"/сравнение"}):
+            self.bot.recent.clear()
+            with patch("vk_chat_bot.read_detail_report") as detail, patch("vk_chat_bot.read_ranking") as rank:
+                self.bot.event(update(command))
+                detail.assert_not_called()
+                rank.assert_not_called()
+            self.assertIn("🔒", self.vk.sent[-1][1])
+            self.assertEqual(self.vk.buttons[-1], ("⭐ Оформить PRO", DONUT_URL))
+            self.bot.recent.clear()
+            sent_count = len(self.vk.sent)
+            self.bot.event(update(command, peer=2000000099))
+            self.bot.event(update(command + " 42"))
+            self.assertEqual(len(self.vk.sent), sent_count)
+            self.assertFalse(self.bot.recent)
+        self.assertFalse(self.bot.history.path.exists())
+        self.bot.recent.clear()
+        self.bot.event(update("/про"))
+        for command in PRO_COMMANDS:
+            self.assertIn(command, self.vk.sent[-1][1])
+
+    def test_extended_donor_and_owner_access_with_revocation(self):
+        for uid in (5, 7):
+            self.vk.donor = uid != 7
+            for command in sorted(DETAIL_COMMANDS):
+                self.bot.recent.clear()
+                with patch("vk_chat_bot.read_detail_report", return_value="Данные игрока") as detail:
+                    self.bot.event(update(command, uid=uid))
+                    detail.assert_called_once_with(self.root / "game.db", uid, command)
+                    self.assertEqual(self.vk.sent[-1][1], "Данные игрока")
+                    self.assertIsNone(self.vk.buttons[-1])
+            self.bot.recent.clear()
+            with patch("vk_chat_bot.read_ranking", return_value={
+                "place": 2, "total": 2, "own_subs": 10,
+                "entries": [{"name": "Лидер", "subs": 20, "mine": False}]}) as rank:
+                self.bot.event(update("/сравнение", uid=uid))
+                rank.assert_called_once_with(self.root / "game.db", uid)
+                self.assertIn("До результата лидера: 10", self.vk.sent[-1][1])
+        self.assertEqual(self.vk.checked, [5] * 5)
+        self.vk.donor = False
+        self.bot.recent.clear()
+        with patch("vk_chat_bot.read_detail_report") as detail:
+            self.bot.event(update("/аналитика"))
+            detail.assert_not_called()
+        self.assertIn("🔒", self.vk.sent[-1][1])
+
+    def test_detail_reports_empty_channel_and_missing_or_banned_player(self):
+        now = 1800000000
+        db = self.root / "game.db"
+        p = server.new_player("vk:5", now - 60)
+        with sqlite3.connect(db) as con:
+            con.execute("CREATE TABLE creators(uid TEXT PRIMARY KEY, data TEXT NOT NULL, subscribers INTEGER)")
+            con.execute("CREATE TABLE admin_bans(uid TEXT PRIMARY KEY)")
+            con.execute("INSERT INTO creators VALUES (?,?,?)", ("vk:5", json.dumps(p), 0))
+            con.execute("INSERT INTO admin_bans VALUES ('vk:8')")
+        before = db.read_bytes()
+        self.assertIn("Удержание".lower(), read_detail_report(db, 5, "/аналитика", now).lower())
+        self.assertIn("недостаточно данных", read_detail_report(db, 5, "/аналитика", now))
+        self.assertIn("публикаций", read_detail_report(db, 5, "/рекорд", now))
+        self.assertIn("трендов", read_detail_report(db, 5, "/совет", now))
+        self.assertIn("0/7", read_detail_report(db, 5, "/достижения", now))
+        for command in DETAIL_COMMANDS:
+            self.assertIsNone(read_detail_report(db, 6, command, now))
+            self.assertEqual(read_detail_report(db, 8, command, now), "blocked")
+        self.assertEqual(db.read_bytes(), before)
+
+    def test_extended_reads_real_game_publications_without_writes(self):
+        now = 1800000000
+        db_path = self.root / "game.db"
+        with patch.object(server, "DB", db_path):
+            server.init_db()
+            with server.connect() as db:
+                p = server.new_player("vk:5", now - 10000)
+                p.update(name="Канал [id42|test]", subs=500, subs_peak=1000, cash=2000)
+                server.refresh(p, now)
+                server.action(db, "vk:5", p, dict(action="publish", genre="games", format="short", title="Мой рекорд"), now)
+                server.refresh(p, now + 3600)
+                server.save_player(db, "vk:5", p)
+                other = server.new_player("vk:6", now)
+                other.update(name="Чужой канал", subs=9999, cash=987654321)
+                server.save_player(db, "vk:6", other)
+            with server.connect() as db:
+                before = [tuple(row) for row in db.execute("SELECT uid,data,subscribers FROM creators ORDER BY uid")]
+            analytics = read_detail_report(db_path, 5, "/аналитика", now + 3600)
+            self.assertIn("1", analytics)
+            self.assertIn("Источники (", analytics)
+            self.assertNotIn("Чужой канал", analytics)
+            self.assertNotIn("[id42", analytics)
+            records = read_detail_report(db_path, 5, "/рекорд", now + 3600)
+            self.assertIn("Максимум подписчиков: " + format(p["subs_peak"], ",").replace(",", " "), records)
+            self.assertIn("Мой рекорд", records)
+            self.assertIn("Микрофон", read_detail_report(db_path, 5, "/совет", now + 3600))
+            achievements = read_detail_report(db_path, 5, "/достижения", now + 3600)
+            self.assertIn("✅ Серебряная кнопка", achievements)
+            self.assertIn("Доступно к получению в игре", achievements)
+            compare = comparison_report(read_ranking(db_path, 5))
+            self.assertIn("Чужой канал", compare)
+            self.assertNotIn("987 654 321", compare)
+            self.assertIn("Ты уже на первом месте", comparison_report(read_ranking(db_path, 6)))
+            with server.connect() as db:
+                after = [tuple(row) for row in db.execute("SELECT uid,data,subscribers FROM creators ORDER BY uid")]
+            self.assertEqual(before, after)
+        self.assertFalse(self.bot.history.path.exists())
+
+    def test_analytics_exact_rates_and_public_retention(self):
+        p = dict(name="Канал", views=200, likes=20, comments=4, count=3, posts=[
+            dict(id="one", views=100, source_mix=dict(recommendations=50, search=25, followers=25),
+                 retention_goal=50),
+            dict(id="two", views=10, source_mix=dict(recommendations=50, search=25, followers=25),
+                 retention_goal=99),
+            dict(id="old", views=90),
+        ])
+        result = analytics_report(p, server)
+        self.assertIn("Вовлечённость (реакции / просмотры): 12,00%", result)
+        self.assertIn("Лайков на 100 просмотров: 10,00%", result)
+        self.assertIn("публикаций: 2, просмотров: 110", result)
+        self.assertIn("Удержание: 50,0% (публикаций с данными: 1", result)
+        self.assertNotIn("99", result)
+
+    def test_comparison_equal_followers(self):
+        text = comparison_report({"place": 2, "total": 2, "own_subs": 0,
+                                  "entries": [{"name": "Лидер", "subs": 0, "mine": False}]})
+        self.assertIn("одинаковое", text)
+        self.assertNotIn("100%", text)
+
     def test_membership_pagination_and_failure(self):
         vk = VK("test", 123)
         with patch.object(vk, "call", side_effect=[
@@ -290,5 +416,6 @@ class TestBot(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
 
 
