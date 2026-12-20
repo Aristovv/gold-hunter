@@ -21,7 +21,7 @@ LOG = logging.getLogger("blogger-chat")
 API_URL = "https://api.vk.com/method/"
 API_V = "5.199"
 CHAT_MIN = 2_000_000_000
-COMMUNITY = "https://vk.ru/blogger_game"
+DONUT_URL = "https://vk.ru/blogger_game?w=donut_payment-244387159&levelId=5063"
 GAME = "https://vk.ru/app54946097"
 
 
@@ -203,8 +203,10 @@ class Bot:
         self.recent[uid] = now
         try:
             if not self.vk.is_don(uid):
-                reply = ("🔒 /инфа доступна подписчикам VK Donut (99 ₽ в месяц).\n"
-                         f"Оформить подписку можно в сообществе: {COMMUNITY}")
+                reply = ("🔒 Команда /инфа доступна только PRO-блогерам.\n\n"
+                         "⭐ PRO-подписка — 99 ₽ в месяц.\n"
+                         "📊 Подробная статистика твоего канала прямо в чате.\n\n"
+                         f"Оформить подписку: {DONUT_URL}")
             else:
                 stats = read_stats(self.db_path, uid)
                 if stats is None:
