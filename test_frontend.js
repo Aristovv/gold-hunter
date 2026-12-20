@@ -7,7 +7,8 @@ const state = {
 };
 const els = new Map();
 function makeEl(){return {innerHTML:'',textContent:'',className:'',style:{},classList:{add(){},remove(){},toggle(){}},addEventListener(){},querySelector(){return {focus(){}}},focus(){}}}
-const document={getElementById(id){if(!els.has(id))els.set(id,makeEl());return els.get(id)},querySelector:makeEl,querySelectorAll:()=>[],addEventListener(){},activeElement:null};
+const bodyClasses=new Set();
+const document={body:{classList:{toggle(name,on){if(on)bodyClasses.add(name);else bodyClasses.delete(name)}}},getElementById(id){if(!els.has(id))els.set(id,makeEl());return els.get(id)},querySelector:makeEl,querySelectorAll:()=>[],addEventListener(){},activeElement:null};
 const context=vm.createContext({document,location:{search:''},window:{},URLSearchParams,URL,crypto:require('crypto').webcrypto,localStorage:{getItem(){return 'demo-token'},setItem(){}},AbortController,fetch:()=>new Promise(()=>{}),setTimeout:()=>0,clearTimeout(){},setInterval(){},console});
 vm.runInContext(code,context);
 context.fixture=state;
@@ -489,6 +490,18 @@ console.log('Version 14 promotions, gifts and news render tests passed.');
  assert(winterHTML.includes('data-action="winter_buy"'));
  assert(winterHTML.includes('NEWYEAR2027'));
  assert(document.getElementById('main').innerHTML.includes('data-action="winter_open"'));
+ assert(bodyClasses.has('winter-season'));
+ assert(document.getElementById('main').innerHTML.includes('НОВЫЙ ГОД 2027'));
+ assert(document.getElementById('main').innerHTML.includes('winter-banner-art'));
+ assert(document.getElementById('winter-ambient').innerHTML.includes('winter-flake'));
+ assert(document.getElementById('winter-header-decoration').innerHTML.includes('holiday-garland'));
+ assert(winterHTML.includes('winter-sky-event'));
+ assert(vm.runInContext('winterHat()',context).includes('#e65c79'));
+ assert(vm.runInContext('winterStudioGifts()',context).includes('#de91ad'));
+ vm.runInContext('tab="rank";render()',context);
+ assert(bodyClasses.has('winter-season'));
+ assert(document.getElementById('main').innerHTML.includes('data-rank-mode="subs"'));
+
  vm.runInContext('openCompose("games");idea="winter";resetPackaging();drawModal()',context);
  assert.strictEqual(vm.runInContext('videoTitle',context),'Зимняя история');
  state.winter.active=false;state.winter.shop_open=false;state.winter.result={place:1,reward:1500,claimed:false};
@@ -496,6 +509,12 @@ console.log('Version 14 promotions, gifts and news render tests passed.');
  assert.strictEqual(vm.runInContext('idea',context),'classic');
  assert(document.getElementById('modal-body').innerHTML.includes('winter_rank_claim'));
  assert(vm.runInContext('winterWindow()',context).includes('M30 25v29'));
+ vm.runInContext('closeModal();tab="home";render()',context);
+ assert(!bodyClasses.has('winter-season'));
+ assert(!document.getElementById('winter-ambient').innerHTML);
+ assert(!document.getElementById('main').innerHTML.includes('НОВЫЙ ГОД 2027'));
+ assert.strictEqual(vm.runInContext('winterHat()',context),'');
+
  vm.runInContext('closeModal()',context);
  console.log('Version 17 winter event render tests passed.');
 
