@@ -24,7 +24,8 @@ API_V = "5.199"
 CHAT_MIN = 2_000_000_000
 DONUT_URL = "https://vk.cc/d58SY1"
 GAME = "https://vk.ru/app54946097"
-PRO_COMMANDS = frozenset(("/инфа", "/топ", "/рост", "/прогноз"))
+DETAIL_COMMANDS = frozenset(("/аналитика", "/рекорд", "/совет", "/достижения"))
+PRO_COMMANDS = frozenset(("/инфа", "/топ", "/рост", "/прогноз", "/сравнение")) | DETAIL_COMMANDS
 GROWTH_KEYS = ("subs", "views", "likes")
 DAY = 86400
 HISTORY_TTL = 3 * DAY
@@ -133,7 +134,7 @@ class VK:
         return json_request(state["server"] + ("&" if "?" in state["server"] else "?") + query, timeout=35)
 
 
-def read_stats(db_path, vk_id, now=None):
+def read_player(db_path, vk_id, now=None):
     """Project game growth in memory (exact game functions); never save state."""
     # Import the deployed game implementation, but not its execution entrypoint.
     import server
@@ -152,6 +153,13 @@ def read_stats(db_path, vk_id, now=None):
         p = json.loads(row["data"])
         server.refresh(p, time.time() if now is None else now)
         server.collect_debt(p)
+    return p
+
+
+def read_stats(db_path, vk_id, now=None):
+    p = read_player(db_path, vk_id, now)
+    if p is None or p == "blocked":
+        return p
     return dict(name=safe_name(p["name"]), **{k: int(p[k]) for k in ("subs", "views", "likes", "cash")})
 
 
@@ -198,7 +206,7 @@ def read_ranking(db_path, vk_id):
                           "AND (subscribers>? OR (subscribers=? AND uid<?))",
                           (player["subscribers"], player["subscribers"], uid)).fetchone()[0] + 1
         total = db.execute(f"SELECT COUNT(*) FROM creators WHERE {eligible}").fetchone()[0]
-        return dict(place=rank, total=total, entries=[
+        return dict(place=rank, total=total, own_subs=int(player["subscribers"]), entries=[
             dict(name=safe_name(json.loads(r["data"])["name"]),
                  subs=int(r["subscribers"]), mine=r["uid"] == uid) for r in rows])
 
@@ -292,11 +300,169 @@ def forecast_report(stats, history):
                               "Это ориентир, а не гарантированный результат."])
 
 
+
+def percent(num, den):
+    return f"{100 * num / den:.2f}".replace(".", ",") + "%" if den > 0 else "—"
+
+
+def analytics_report(p, server):
+    views, likes, comments, count = (int(p[k]) for k in ("views", "likes", "comments", "count"))
+    lines = [f"📊 Аналитика канала «{safe_name(p['name'])}»", "",
+             f"🎬 Всего публикаций: {fmt(count)}",
+             f"👁 Просмотры: {fmt(views)}",
+             f"❤️ Лайки: {fmt(likes)}",
+             f"💬 Комментарии: {fmt(comments)}",
+             f"👍 Лайков на 100 просмотров: {percent(likes, views)}",
+             f"💬 Комментариев на 100 просмотров: {percent(comments, views)}",
+             f"📈 Вовлечённость (реакции / просмотры): {percent(likes + comments, views)}",
+             f"Среднее число просмотров на публикацию: {fmt(round(views / count)) if count > 0 else '—'}"]
+    # Existing public analytics calculation; never reveal retention goals,
+    # hidden quality/outcomes or future targets before the game exposes them.
+    sources = {}
+    covered_views = coverage = weighted_retention = retention_views = retention_posts = 0
+    for v in p["posts"]:
+        info = server.video_analytics(v)
+        if not info or v["views"] <= 0:
+            continue
+        coverage += 1
+        covered_views += v["views"]
+        for key, value in info["sources"].items():
+            sources[key] = sources.get(key, 0) + value
+        retention = info.get("retention")
+        if retention is not None:
+            weighted_retention += retention * v["views"]
+            retention_views += v["views"]
+            retention_posts += 1
+    if covered_views:
+        lines += ["", f"Источники (публикаций: {fmt(coverage)}, просмотров: {fmt(covered_views)}):"]
+        for k, label in (("recommendations", "Рекомендации"), ("search", "Поиск"),
+                         ("followers", "Подписчики"), ("promotion", "Продвижение")):
+            if k in sources:
+                lines.append(f"• {label}: {percent(sources[k], covered_views)}")
+    if retention_views:
+        lines.append(f"⏱ Удержание: {weighted_retention / retention_views:.1f}% (публикаций с данными: {retention_posts}; взвешено по просмотрам)".replace(".", ","))
+    if not covered_views:
+        lines += ["", "По сохранённым публикациям пока нет данных об источниках просмотров."]
+    if not retention_views:
+        lines.append("Удержание: пока недостаточно данных.")
+    return "\n".join(lines + ["", "⭐ PRO-блогер"])
+
+
+def records_report(p):
+    lines = [f"🏅 Рекорды канала «{safe_name(p['name'])}»", "",
+             f"👥 Максимум подписчиков: {fmt(int(p['subs_peak']))}",
+             f"⚔ Победы в батлах: {fmt(int(p.get('battle_wins', 0)))}"]
+    posts = p["posts"]
+    if not posts:
+        lines += ["", "Пока нет сохранённых публикаций для сравнения."]
+    else:
+        lines += ["", f"Лучшие показатели сохранённых публикаций ({len(posts)}):"]
+        for metric, label in (("views", "👁 Просмотры"), ("likes", "❤️ Лайки"), ("subs", "👥 Новые подписчики")):
+            best = max(posts, key=lambda v: int(v[metric]))
+            lines.append(f"{label}: {fmt(int(best[metric]))} — «{safe_name(best['title'])}»")
+    return "\n".join(lines + ["", "⭐ PRO-блогер"])
+
+
+def comparison_report(ranking):
+    if not ranking["entries"]:
+        raise ValueError("Empty ranking")
+    leader = ranking["entries"][0]
+    own = ranking["own_subs"]
+    lead = leader["subs"]
+    lines = ["🏆 Сравнение с лидером рейтинга", "",
+             f"Твоё место: #{fmt(ranking['place'])} из {fmt(ranking['total'])}",
+             f"Твои подписчики: {fmt(own)}",
+             f"Лидер: {leader['name']} — {fmt(lead)} подписчиков"]
+    if leader["mine"]:
+        lines += ["", "🥇 Ты уже на первом месте!"]
+    elif lead == own:
+        lines += ["", "У вас одинаковое число подписчиков. Чтобы обойти текущего лидера, нужен как минимум один дополнительный подписчик, если его результат не изменится."]
+    else:
+        lines += ["", f"До результата лидера: {fmt(lead - own)} подписчиков",
+                  f"Твой результат относительно лидера: {percent(own, lead)}"]
+    return "\n".join(lines + ["", "Данные сохранённого рейтинга игры.", "⭐ PRO-блогер"])
+
+
+def advice_report(p, server, now):
+    current = server.GEAR[p["gear"]]
+    short = server.lookup(server.FORMATS, "short")
+    cost = server.energy_cost(p, short)
+    lines = [f"💡 Советы каналу «{safe_name(p['name'])}»", "",
+             f"🔋 Энергия: {p['energy']}/100", f"🎙 Оборудование: {current['name']}", ""]
+    if p["energy"] < cost:
+        lines.append("• Дождись восстановления энергии для следующего ролика.")
+    else:
+        trend_ids = server.trend(now)
+        trends = [g["name"] for g in server.GENRES if g["id"] in trend_ids]
+        lines.append(f"• Попробуй короткий ролик в одном из текущих трендов: {', '.join(trends)}.")
+    next_index = p["gear"] + 1
+    if next_index < len(server.GEAR):
+        gear = server.GEAR[next_index]
+        missing = max(0, gear["price"] - p["cash"])
+        if missing:
+            lines.append(f"• Накопи ещё {fmt(int(missing))} игровых ₽ на «{gear['name']}».")
+        else:
+            lines.append(f"• Тебе уже хватает игровых денег на «{gear['name']}» ({fmt(gear['price'])} ₽).")
+    if not p["daily_claimed"]:
+        remaining = max(0, 3 - p["daily_count"])
+        lines.append(f"• До ежедневного задания осталось публикаций: {remaining}." if remaining
+                     else "• Ежедневное задание выполнено — забери награду в игре.")
+    peak = p["subs_peak"]
+    goal = next((a for a in server.PLAQUES if peak < a["minimum"]), None)
+    if goal:
+        lines.append(f"• Следующая награда «{goal['name']}»: набери ещё {fmt(goal['minimum'] - p['subs'])} подписчиков.")
+    return "\n".join(lines + ["", "Рекомендации не гарантируют рост.", "⭐ PRO-блогер"])
+
+
+def achievements_report(p, server):
+    peak = max(p["subs"], p["subs_peak"])
+    plaques = server.PLAQUES
+    earned = set(p.get("plaques_seen", []))
+    unlocked = [a for a in plaques if a["id"] in earned or peak >= a["minimum"]]
+    lines = [f"🏆 Достижения канала «{safe_name(p['name'])}»", "",
+             f"Награды студии: {len(unlocked)}/{len(plaques)}"]
+    for a in plaques:
+        ready = a in unlocked
+        lines.append(f"{'✅' if ready else '🔒'} {a['name']} — {fmt(a['minimum'])} подписчиков")
+    claimed = set(p.get("milestones", []))
+    milestones = server.MILESTONES
+    ready = [(n, reward) for n, reward in milestones if n <= peak and n not in claimed]
+    locked = next((n for n, _ in milestones if n > peak), None)
+    lines += ["", f"🎁 Денежные награды получены: {sum(n in claimed for n, _ in milestones)}/{len(milestones)}"]
+    if ready:
+        lines.append(f"Доступно к получению в игре: {len(ready)} ({fmt(sum(r for _, r in ready))} игровых ₽).")
+    if locked is not None:
+        lines.append(f"Следующая закрытая награда: {fmt(locked)} подписчиков.")
+    return "\n".join(lines + ["", "⭐ PRO-блогер"])
+
+
+def read_detail_report(db_path, vk_id, command, now=None):
+    import server
+    now = time.time() if now is None else now
+    p = read_player(db_path, vk_id, now)
+    if p is None or p == "blocked":
+        return p
+    if command == "/аналитика":
+        return analytics_report(p, server)
+    if command == "/рекорд":
+        return records_report(p)
+    if command == "/совет":
+        return advice_report(p, server, now)
+    if command == "/достижения":
+        return achievements_report(p, server)
+    raise ValueError("Unknown detail command")
+
+
 PRO_HELP = ("⭐ PRO-блогер — 99 ₽ в месяц\n\n"
             "📊 /инфа — статистика твоего канала.\n"
             "🏆 /топ — топ-10 и твоё место.\n"
             "📈 /рост — изменения между замерами.\n"
-            "🔮 /прогноз — оценка роста на 24 часа.\n\n"
+            "🔮 /прогноз — оценка роста на 24 часа.\n"
+            "📊 /аналитика — эффективность и удержание.\n"
+            "🏅 /рекорд — личные рекорды.\n"
+            "⚔ /сравнение — сравнение с лидером.\n"
+            "💡 /совет — подсказки для развития.\n"
+            "🏆 /достижения — награды и прогресс.\n\n"
             "Ответы видны участникам чата. /рост и /прогноз "
             "сохраняют историю трёх счётчиков до 3 дней для расчётов.")
 
@@ -365,8 +531,12 @@ class Bot:
                          "Все возможности: /про")
                 link_button = ("⭐ Оформить PRO", DONUT_URL)
             else:
-                stats = (read_ranking(self.db_path, uid) if command == "/топ"
-                         else read_stats(self.db_path, uid))
+                if command in ("/топ", "/сравнение"):
+                    stats = read_ranking(self.db_path, uid)
+                elif command in DETAIL_COMMANDS:
+                    stats = read_detail_report(self.db_path, uid, command)
+                else:
+                    stats = read_stats(self.db_path, uid)
                 if stats is None:
                     if command in ("/рост", "/прогноз"):
                         self.history.forget(uid)
@@ -377,6 +547,10 @@ class Bot:
                     reply = report(stats, owner=uid == self.owner_id)
                 elif command == "/топ":
                     reply = ranking_report(stats)
+                elif command == "/сравнение":
+                    reply = comparison_report(stats)
+                elif command in DETAIL_COMMANDS:
+                    reply = stats
                 else:
                     history = self.history.sample(uid, stats, time.time())
                     reply = (growth_report(stats, history) if command == "/рост"
@@ -464,5 +638,6 @@ def main():
 
 if __name__ == "__main__":
     main()
+
 
 
