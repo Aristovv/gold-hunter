@@ -478,5 +478,26 @@ console.log('Version 14 promotions, gifts and news render tests passed.');
  assert.strictEqual(vm.runInContext('modalMode',context),'');
  console.log('Legal document render, anonymous GET and retry tests passed.');
 
+ state.version=17;
+ state.campaigns.enabled=true;
+ state.winter={active:true,shop_open:true,start:1797800400,end:1799614800,snow:75,score:105,place:1,calendar:['claimed','today',...Array(19).fill('future')],pubs:3,gift_claimed:false,task_claimed:false,gift_cash:120,items:[{id:'tree',name:'Ледяная ёлка',desc:'Елка в студии',icon:'🎄',price:65,owned:false,equipped:false},{id:'frost',name:'Морозное окно',desc:'Узоры',icon:'❄️',price:120,owned:true,equipped:true}],ranking:[{place:1,name:'<script> & игрок',score:105,mine:true}],achievements:[{name:'Первый снег',score:50,earned:true}],titles:{games:['Зимняя история']},promo_code:'NEWYEAR2027'};
+ state.ideas.push({id:'winter',name:'Зимний выпуск',desc:'+8 снежинок'});
+ vm.runInContext('tab="home";render();showWinter()',context);
+ const winterHTML=document.getElementById('modal-body').innerHTML;
+ assert(winterHTML.includes('Зимний хайп'));
+ assert(winterHTML.includes('&lt;script&gt; &amp; игрок'));
+ assert(winterHTML.includes('data-action="winter_buy"'));
+ assert(winterHTML.includes('NEWYEAR2027'));
+ assert(document.getElementById('main').innerHTML.includes('data-action="winter_open"'));
+ vm.runInContext('openCompose("games");idea="winter";resetPackaging();drawModal()',context);
+ assert.strictEqual(vm.runInContext('videoTitle',context),'Зимняя история');
+ state.winter.active=false;state.winter.shop_open=false;state.winter.result={place:1,reward:1500,claimed:false};
+ vm.runInContext('drawModal();showWinter()',context);
+ assert.strictEqual(vm.runInContext('idea',context),'classic');
+ assert(document.getElementById('modal-body').innerHTML.includes('winter_rank_claim'));
+ assert(vm.runInContext('winterWindow()',context).includes('M30 25v29'));
+ vm.runInContext('closeModal()',context);
+ console.log('Version 17 winter event render tests passed.');
+
 
 })().catch(err=>{console.error(err);process.exitCode=1});
