@@ -83,7 +83,7 @@ class VK:
                 raise VKError("Incomplete donor list")
             time.sleep(.35)
 
-    def send(self, message, text):
+    def send(self, message, text, *, link_button=None):
         # Stable random_id across re-delivery of the same VK event.
         peer, uid = message["peer_id"], message["from_id"]
         cmid = message.get("conversation_message_id") or message.get("id")
@@ -94,6 +94,19 @@ class VK:
             params["forward"] = json.dumps({
                 "peer_id": peer, "conversation_message_ids": [message["conversation_message_id"]], "is_reply": True
             })
+        if link_button is not None:
+            label, link = link_button
+            params["keyboard"] = json.dumps({
+                "inline": True,
+                "buttons": [[{"action": {"type": "open_link", "label": label, "link": link}}]],
+            }, ensure_ascii=False)
+            try:
+                return self.call("messages.send", **params)
+            except VKError:
+                # Preserve the payment link if this chat rejects inline keyboards.
+                LOG.warning("Unable to send inline button; using text link")
+                del params["keyboard"]
+                params["message"] = text + "\n\nОформить подписку: " + link
         return self.call("messages.send", **params)
 
     def poll_server(self):
@@ -201,12 +214,13 @@ class Bot:
         if uid in self.recent:
             return
         self.recent[uid] = now
+        link_button = None
         try:
             if not self.vk.is_don(uid):
                 reply = ("🔒 Команда /инфа доступна только PRO-блогерам.\n\n"
                          "⭐ PRO-подписка — 99 ₽ в месяц.\n"
-                         "📊 Подробная статистика твоего канала прямо в чате.\n\n"
-                         f"Оформить подписку: {DONUT_URL}")
+                         "📊 Подробная статистика твоего канала прямо в чате.")
+                link_button = ("⭐ Оформить PRO", DONUT_URL)
             else:
                 stats = read_stats(self.db_path, uid)
                 if stats is None:
@@ -218,7 +232,10 @@ class Bot:
         except (VKError, sqlite3.Error, OSError, ValueError, KeyError, TypeError):
             LOG.warning("Unable to verify donor or load game stats")
             reply = "⚠️ Не удалось проверить подписку или получить статистику. Попробуй позже."
-        self.vk.send(m, reply)
+        if link_button is not None:
+            self.vk.send(m, reply, link_button=link_button)
+        else:
+            self.vk.send(m, reply)
 
     def run(self):
         state = None
