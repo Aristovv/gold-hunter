@@ -7,13 +7,14 @@ import unittest
 from unittest.mock import patch
 
 import server
-from vk_chat_bot import Bot, VK, VKError, read_stats, report
+from vk_chat_bot import Bot, VK, VKError, read_stats, report, DONUT_URL
 
 
 class FakeVK:
     group_id = 123
     def __init__(self):
         self.sent = []
+        self.buttons = []
         self.checked = []
         self.donor = False
 
@@ -23,8 +24,9 @@ class FakeVK:
             raise self.donor
         return self.donor
 
-    def send(self, message, text):
+    def send(self, message, text, *, link_button=None):
         self.sent.append((message["peer_id"], text))
+        self.buttons.append(link_button)
 
 
 def update(text="/инфа", uid=5, peer=2000000001, group=123):
@@ -42,6 +44,7 @@ class TestBot(unittest.TestCase):
         self.bot = Bot(self.vk, self.root / "game.db", self.root / "peer", 7)
         self.bot.event(update("/привязать", uid=7))
         self.vk.sent.clear()
+        self.vk.buttons.clear()
 
     def test_owner_binding(self):
         self.assertEqual(self.bot.peer, 2000000001)
@@ -66,6 +69,8 @@ class TestBot(unittest.TestCase):
             read.assert_not_called()
         self.assertEqual(self.vk.checked, [5])
         self.assertIn("99 ₽", self.vk.sent[0][1])
+        self.assertNotIn("https://", self.vk.sent[0][1])
+        self.assertEqual(self.vk.buttons, [("⭐ Оформить PRO", DONUT_URL)])
         self.assertEqual(len(self.vk.sent), 1)
 
     def test_donor_can_read_only_own_stats(self):
@@ -82,6 +87,25 @@ class TestBot(unittest.TestCase):
         for x in ("Мой канал", "1 234", "5 000", "321", "456"):
             self.assertIn(x, s)
         self.assertIn("🔒", self.vk.sent[1][1])
+        self.assertIsNone(self.vk.buttons[0])
+
+    def test_inline_link_and_fallback(self):
+        vk = VK("test", 123)
+        message = update()["object"]["message"]
+        with patch.object(vk, "call", return_value=1) as api:
+            vk.send(message, "PRO", link_button=("⭐ Оформить PRO", DONUT_URL))
+            params = api.call_args.kwargs
+            keyboard = json.loads(params["keyboard"])
+            self.assertTrue(keyboard["inline"])
+            self.assertEqual(keyboard["buttons"][0][0]["action"], {
+                "type": "open_link", "label": "⭐ Оформить PRO", "link": DONUT_URL})
+            self.assertEqual(params["message"], "PRO")
+        with patch.object(vk, "call", side_effect=[VKError("keyboard rejected"), 1]) as api:
+            vk.send(message, "PRO", link_button=("⭐ Оформить PRO", DONUT_URL))
+            first, second = [c.kwargs for c in api.call_args_list]
+            self.assertNotIn("keyboard", second)
+            self.assertIn(DONUT_URL, second["message"])
+            self.assertEqual(first["random_id"], second["random_id"])
 
     def test_api_failure_no_data(self):
         self.vk.donor = VKError("unavailable")
