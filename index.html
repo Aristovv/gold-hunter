@@ -374,11 +374,63 @@ header .brand-icon{background-image:url(data:image/webp;base64,UklGRjYJAABXRUJQV
 .winter-hero{position:relative;overflow:hidden;padding:22px;border-radius:18px;border:1px solid #659caf;background:linear-gradient(145deg,#193149,#2c6878);margin:12px 0;color:#e0f9ff;display:flex;gap:12px;align-items:center}.winter-hero h2{font-size:30px;margin:5px 0}.winter-hero-flakes{font-size:36px;white-space:nowrap;color:#bbf6ff;text-shadow:0 0 16px #a4d8ff;transform:rotate(-9deg)}
 .winter-card{margin:12px 0}.winter-card .split{gap:8px;align-items:center}.winter-card h3{margin:0}.winter-card p{margin:7px 0}.winter-calendar{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:5px;margin:12px 0 0}.winter-day{text-align:center;background:#1b3348;border:1px solid #2c4b60;border-radius:9px;min-width:0;padding:7px 0}.winter-day small{display:block;font-size:9px;color:#acc9d8}.winter-day b{display:block;margin-top:4px;color:#b9e8f3;font-size:16px}.winter-day.today{border-color:#85ece1;background:#285c68}.winter-day.claimed{background:#234d55;border-color:#498b91}.winter-day.missed{opacity:.55}.winter-day.future{opacity:.7}.winter-actions{display:grid;grid-template-columns:1fr;gap:8px}.winter-card button.primary,.winter-card button.secondary{min-height:40px}.winter-item,.winter-rank{display:flex;gap:9px;align-items:center;padding:11px 0;border-top:1px solid #355469}.winter-item .grow,.winter-rank .grow{min-width:0;overflow-wrap:anywhere}.winter-item .tiny{font-size:11px}.winter-item-icon,.winter-achievement{display:grid;place-items:center;flex:none;width:36px;height:36px;background:#28495e;border-radius:10px;font-size:21px;color:#9eb8ca}.winter-item button{flex:none;padding:8px 10px}.winter-achievement.earned{color:#c8fff7;background:#285a68}.winter-rank.mine{color:#a8f4eb}.winter-rank b:last-child{white-space:nowrap}.winter-rank-total{margin:10px 0;color:#aff2ed;font-weight:700}.winter-result{display:grid;gap:8px;padding:12px 0}.winter-card>.primary{width:100%}
 @media(max-width:350px){.winter-banner{gap:7px;padding:10px}.winter-banner-balance{font-size:12px}.winter-hero-flakes{font-size:25px}.winter-item-icon{width:28px;height:28px}}
+/* v17 holiday art: visible across every tab, only during the season. */
+.winter-ambient{position:fixed;inset:0;pointer-events:none;z-index:4;overflow:hidden}
+.winter-ambient.hide,.winter-header-decoration.hide{display:none}
+.winter-flake{position:absolute;left:var(--x);top:-24px;width:var(--size);height:var(--size);border-radius:50%;background:#dfF9ff;opacity:var(--alpha);box-shadow:0 0 6px #b5e8ff80;animation:winter-snowfall var(--fall) linear var(--delay) infinite;will-change:transform}
+.winter-flake.crystal{background:none;box-shadow:none;width:auto;height:auto;font-style:normal;font-size:13px;line-height:1;color:#e4faff;text-shadow:0 0 7px #b5e8ff}
+@keyframes winter-snowfall{0%{transform:translate3d(0,-25px,0) rotate(0)}50%{transform:translate3d(var(--sway),50vh,0) rotate(110deg)}100%{transform:translate3d(0,calc(100vh + 40px),0) rotate(220deg)}}
+.winter-season{--bg:#0e2037;--panel:#18354c;--sub:#24485d;--line:#41677f;--muted:#b1ccdf;background:radial-gradient(ellipse at 82% 0,#294f73 0,transparent 380px),radial-gradient(ellipse at 5% 28%,#153d51 0,transparent 65%),#0e2037}
+.winter-season .shell{position:relative}
+.winter-season header{margin-bottom:1px}
+.winter-header-decoration{height:25px;margin:-1px 0 9px;overflow:visible;pointer-events:none}
+.holiday-garland{display:block;width:100%;height:100%;overflow:visible;pointer-events:none}
+.winter-bulb{animation:winter-twinkle 3.4s ease-in-out var(--blink-delay) infinite alternate}
+@keyframes winter-twinkle{0%,30%{opacity:.72}75%,100%{opacity:1}}
+.winter-season .brand-icon{position:relative;border:1px solid #a6dcf2;box-shadow:0 0 17px #8bd1f83c}
+.winter-season .brand-icon::after{content:"";position:absolute;top:-3px;left:-2px;right:-2px;height:7px;border-radius:20px 20px 50% 30%;background:#deF7ff;box-shadow:1px 3px 4px #172f4a66;transform:rotate(-5deg)}
+.winter-season .brand .eyebrow{color:#c6f7f5}
+.winter-season .card,.winter-season .stat,.winter-season .post,.winter-season .gear-tile{border-color:#416880}
+.winter-season .hero{position:relative;background:linear-gradient(125deg,#294b69,#203d56 61%,#1d334c);border-color:#7db1ca;box-shadow:inset 0 1px 0 #e7fbff59,0 5px 0 #08182977}
+.winter-season .hero::after{content:"";height:4px;position:absolute;left:5px;right:5px;top:0;background:linear-gradient(90deg,transparent 0,#d8f6ffba 10%,#e0f8ff 25%,#8bcadd70 55%,#c9eeff 82%,transparent);border-radius:30px;pointer-events:none}
+.winter-season .hero .avatar{border:1px solid #98d7e8;box-shadow:0 0 9px #81d8ed45}
+.winter-season .studio-card.studio-main{border-color:#8bbbd0;box-shadow:0 0 0 1px #8bbbd033,0 5px 0 #0b1c2a88}
+.winter-season .studio-controls{background:linear-gradient(160deg,#254a61,#183b50)}
+.winter-season .studio-main .scene-label{top:22px}
+.winter-season .record-action{background:linear-gradient(180deg,#d9f9ff,#9ce0ed 48%,#63cdd9);border-color:#d6faff;border-bottom-color:#4797ad;color:#13364e;text-shadow:0 1px 0 #efffff90}
+.winter-season .studio-art{filter:saturate(1.08)}
+.winter-season .tabs{background:linear-gradient(180deg,#24475cee,#16344bf7);border-top:2px solid #c6e9f2}
+.winter-season .tabs::before{content:"";height:5px;position:absolute;left:0;right:0;top:-4px;pointer-events:none;background:radial-gradient(ellipse at 15% 50%,#e6f8ff 0 35%,transparent 42%),radial-gradient(ellipse at 35% 50%,#e6f8ff 0 35%,transparent 42%),radial-gradient(ellipse at 70% 50%,#e6f8ff 0 35%,transparent 42%);background-size:120px 6px;opacity:.8}
+.winter-season .tab.active{background:linear-gradient(160deg,#345e77,#244a62);border-color:#80c8d6;color:#d4fcff}
+.winter-season .modal{background:#19364c;border-color:#78a9c1}
+.winter-season .modal .card{background:#1e3c52}
+.winter-banner.winter-feature{position:relative;isolation:isolate;display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,.85fr);border-radius:18px;overflow:hidden;gap:0;min-height:144px;margin:12px 0 13px;padding:0;text-align:left;background:linear-gradient(105deg,#244a66,#213d56);border:1px solid #92bfd5;box-shadow:inset 0 1px 0 #dcf6ff63,0 5px 0 #0b1e3377;color:#f1fcff}
+.winter-feature .winter-feature-copy{position:relative;z-index:2;padding:13px 10px 12px 15px;display:grid;gap:4px;align-content:center;min-width:0}
+.winter-feature .winter-kicker{font-size:10px;font-weight:800;letter-spacing:1px;text-transform:uppercase;color:#b1eef5}
+.winter-feature strong{font-size:clamp(20px,5.8vw,31px);font-weight:900;letter-spacing:-.7px;line-height:1.04}
+.winter-feature small{font-size:11px;line-height:1.35;color:#d4e9f1;margin:2px 0}
+.winter-feature .winter-feature-bottom{margin-top:5px;display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.winter-feature .winter-feature-cta{padding:7px 10px;border-radius:8px;background:#a5eff2;color:#153950;font-size:11px;font-weight:900;white-space:nowrap;box-shadow:0 2px 0 #5cabb7}
+.winter-feature .winter-banner-balance{font-size:11px;padding:5px 7px;background:#102e48af;border:1px solid #679bb4;border-radius:8px;color:#dcf7ff}
+.winter-feature .winter-banner-art{position:absolute;inset:0 0 0 auto;width:55%;height:100%;object-fit:cover;z-index:0;overflow:hidden;pointer-events:none;mask-image:linear-gradient(90deg,transparent,#000 24%);-webkit-mask-image:linear-gradient(90deg,transparent,#000 24%)}
+.winter-feature::before{content:"";position:absolute;inset:0 auto 0 0;width:59%;z-index:1;background:linear-gradient(90deg,#254a68 32%,#254a68e9 73%,transparent);pointer-events:none}
+.winter-feature::after{content:"";position:absolute;top:0;left:0;right:0;height:4px;z-index:3;background:linear-gradient(90deg,#d8f8ff,#94c4d5,transparent 65%,#def5ff);pointer-events:none}
+.winter-season .winter-hero{position:relative;min-height:138px;background:linear-gradient(115deg,#203f59,#28627a);padding:16px;isolation:isolate;border-color:#92c6da}
+.winter-hero .winter-banner-art{position:absolute;right:0;top:0;width:55%;height:100%;z-index:-1;mask-image:linear-gradient(90deg,transparent,#000 28%);-webkit-mask-image:linear-gradient(90deg,transparent,#000 28%);pointer-events:none}
+.winter-hero .winter-hero-copy{position:relative;z-index:1;max-width:62%}
+.winter-hero .winter-hero-copy h2{font-size:34px}
+.winter-season .winter-day.today{background:#386b7b;border-color:#bbf6fc;box-shadow:0 0 8px #aceffc35}
+.winter-season .winter-day.claimed{background:#2b5869;border-color:#72c6cd}
+@media(min-width:650px){.winter-banner.winter-feature{min-height:170px}.winter-feature .winter-feature-copy{padding:18px 22px}.winter-feature .winter-banner-art{width:53%}.winter-feature .winter-feature-cta{font-size:13px}}
+@media(max-width:350px){.winter-feature .winter-feature-copy{padding-left:12px}.winter-feature .winter-feature-cta{padding:6px;font-size:10px}.winter-feature .winter-banner-balance{padding:4px;font-size:10px}.winter-banner.winter-feature{min-height:130px}}
+@media(prefers-reduced-motion:reduce){.winter-ambient{display:none}.winter-bulb{animation:none!important}}
 </style>
 </head>
 <body>
+<div id="winter-ambient" class="winter-ambient hide" aria-hidden="true"></div>
 <div class="shell">
 <header><div class="brand"><div class="brand-icon" aria-hidden="true"></div><div><div class="eyebrow">Путь к славе</div><b>БЛОГЕР</b></div></div><div class="header-right"><div id="notifications"></div><div class="cash" id="balance"><small>БАЛАНС</small>— ₽</div></div></header>
+<div id="winter-header-decoration" class="winter-header-decoration hide" aria-hidden="true"></div>
 <div id="demo" class="notice hide">Тестовый режим — отдельный прогресс вне ВКонтакте.</div>
 <div id="connection" class="hide" role="status"><span id="connection-text"></span><button class="secondary" data-action="retry">Повторить</button></div>
 <main id="main"><div class="loading"><div class="spin"></div><h2>Открываем студию</h2>Загружаем твой канал…</div></main>
@@ -544,27 +596,70 @@ function studioResultButton(){const v=lastStudioResult();if(!v||v.quality==='nor
  const labels={weak:'Слабый ролик',good:'Удачный ролик',viral:'Видео залетело!'};
  return '<button class="scene-result '+esc(v.quality)+'" data-action="details" data-item="'+esc(v.id)+'" aria-label="Последний результат: '+labels[v.quality]+'">'+labels[v.quality]+' →</button>';
 }
+// The seasonal backdrop is mounted once, not rebuilt on every server poll.
+let winterThemeActive=null;
+function syncWinterTheme(){
+ const active=!!data?.winter?.active;
+ if(winterThemeActive===active)return;
+ winterThemeActive=active;
+ document.body?.classList.toggle('winter-season',active);
+ $('winter-ambient').classList.toggle('hide',!active);
+ $('winter-header-decoration').classList.toggle('hide',!active);
+ if(active){
+  $('winter-ambient').innerHTML=Array.from({length:28},(_,i)=>{
+   const x=(i*37+7)%100,size=2+(i*7)%4,duration=10+(i*11)%12,delay=-(i*13)%22;
+   return '<i class="winter-flake'+(i%8===0?' crystal':'')+'" style="--x:'+x+'%;--size:'+size+'px;--fall:'+duration+'s;--delay:'+delay+'s;--sway:'+(i%2===0?18:-18)+'px;--alpha:'+(i%8===0?.8:.32+(i%3)*.10)+'">'+(i%8===0?'❄':'')+'</i>';
+  }).join('');
+  $('winter-header-decoration').innerHTML=holidayGarland(460,31,20,'header');
+ }else{
+  $('winter-ambient').innerHTML='';
+  $('winter-header-decoration').innerHTML='';
+ }
+}
+function holidayGarland(width,height,count,kind){
+ const bulbs=Array.from({length:count},(_,i)=>{
+  const x=8+i*(width-16)/(count-1),y=4+11*Math.sin(Math.PI*((x/(width/4))%1)),color=['#96f6e5','#ffd1df','#b5deff','#9baaff'][i%4];
+  return '<g transform="translate('+x.toFixed(2)+' '+y.toFixed(2)+')" class="winter-bulb" style="--blink-delay:'+(-i*.37)+'s"><path d="M0-1v6" stroke="#244b55" stroke-width="1.6"/><ellipse cy="8" rx="6.8" ry="7.5" fill="'+color+'" opacity=".15"/><rect x="-2.4" y="2" width="4.8" height="4" rx="1" fill="#326674"/><ellipse cy="8" rx="3.3" ry="4.4" fill="'+color+'"/><ellipse cx="-1" cy="7" rx=".8" ry="1.8" fill="#fff" opacity=".8"/></g>';
+ }).join('');
+ return '<svg class="holiday-garland holiday-garland-'+kind+'" viewBox="0 0 '+width+' '+height+'" preserveAspectRatio="none" aria-hidden="true"><path d="M0 4 Q'+(width/8)+' 26 '+(width/4)+' 4 Q'+(width*3/8)+' 26 '+(width/2)+' 4 Q'+(width*5/8)+' 26 '+(width*.75)+' 4 Q'+(width*7/8)+' 26 '+width+' 4" stroke="#254b58" stroke-width="2.5" fill="none" stroke-linecap="round"/>'+bulbs+'</svg>';
+}
+function winterBannerArt(kind="entry"){
+ // Original illustrated winter scenery matching the game's studio palette.
+ const snow=Array.from({length:42},(_,i)=>'<circle cx="'+((i*71+13)%244)+'" cy="'+(5+(i*47)%144)+'" r="'+(i%6===0?1.8:.8+(i%3)*.35)+'" opacity="'+(.35+(i%4)*.16)+'"/>').join('');
+ const pine=(x,y,k,color)=>'<g transform="translate('+x+' '+y+') scale('+k+')"><path d="M-5 24h10v22h-10z" fill="#253b50"/><path d="M0-56 17-28H10L25-6H16L34 24H-34L-16-6H-25L-10-28H-17Z" fill="'+color+'"/><path d="M0-56 17-28 4-32-3-26-17-28ZM-12-19 25-6 12-10 2-3-8-10-25-6ZM-18 7 34 24 11 18 2 24-10 17-34 24Z" fill="#d2f3ff" opacity=".63"/></g>';
+ return ('<svg class="winter-banner-art" viewBox="0 0 250 166" preserveAspectRatio="xMaxYMid slice" aria-hidden="true"><defs><linearGradient id="winter-sky" x2="0" y2="1"><stop stop-color="#234f71"/><stop offset="1" stop-color="#285d75"/></linearGradient><radialGradient id="winter-moon-glow"><stop stop-color="#c5f8ff" stop-opacity=".48"/><stop offset="1" stop-color="#aeefff" stop-opacity="0"/></radialGradient></defs><rect width="250" height="166" fill="url(#winter-sky)"/><circle cx="185" cy="31" r="44" fill="url(#winter-moon-glow)"/><circle cx="185" cy="31" r="18" fill="#ddf8ff"/><circle cx="193" cy="24" r="17" fill="#2a5875"/><path d="M0 106 48 57 74 84 104 48 166 98 210 66 250 104V166H0Z" fill="#517da0"/><path d="m32 74 16-17 26 27-25-12-10 8zm48 3 24-29 30 25-25-8-14 11zm107 4 23-15 17 20-16-8-9 5z" fill="#bddeee"/><path d="M0 119Q51 86 110 112T250 105V166H0Z" fill="#779eb4"/>'+pine(65,91,.58,'#325c71')+pine(232,106,.86,'#28556a')+pine(119,94,.55,'#397b86')+'<path d="M0 143Q59 114 124 133T250 125V166H0Z" fill="#cae8f4"/><path d="M0 152Q72 135 137 151T250 143V166H0Z" fill="#e1f4fa"/><g transform="translate(146 34)" stroke="#17364c" stroke-width="2" stroke-linejoin="round"><path d="M-4 90h8v23h-8z" fill="#7e6d75"/><path d="M0 5 26 40H15L37 67H23L47 94H-47L-23 67H-37L-15 40H-26Z" fill="#286d70"/><path d="M0 5 26 40 14 36 4 41-7 34-26 40Zm-17 46 54 16-19-4-10 7-14-6-12 5-19-2ZM-28 78 47 94 18 88 4 97-12 90-29 95-47 94Z" fill="#c6eef4" stroke="none"/><path d="M-19 37Q0 50 21 41M-29 62Q3 78 32 67M-35 87Q2 103 38 90" fill="none" stroke="#9cf9e8" stroke-width="2"/><g stroke="none" fill="#f3a5ba"><circle cx="-16" cy="44" r="4"/><circle cx="19" cy="70" r="4.5"/><circle cx="-24" cy="85" r="4"/></g><g stroke="none" fill="#beeaff"><circle cx="7" cy="35" r="4"/><circle cx="-6" cy="58" r="4"/><circle cx="5" cy="86" r="4.5"/></g><path d="M0-8 3 2 13 2 5 8 8 18 0 12-8 18-5 8-13 2-3 2Z" fill="#bbfff1" stroke="#b0f3ff" stroke-width="1.3"/></g><g stroke="#3a526a" stroke-width="1.6" stroke-linejoin="round"><rect x="181" y="125" width="30" height="24" rx="2" fill="#d981a4"/><path d="M193 125h6v24h-6zM180 131h32v4h-32z" fill="#e8eff8" stroke="none"/><rect x="104" y="137" width="27" height="15" rx="2" fill="#518faf"/><path d="M114 137h5v15h-5zM104 141h27v4h-27z" fill="#b9f4f0" stroke="none"/><path d="M196 125q-14-10-10-14 7-2 10 14 14-13 14-6-3 7-14 6" fill="none" stroke="#edb7cf" stroke-width="2.3"/></g><g fill="#e6fbff">'+snow+'</g><g fill="none" stroke="#d6f7ff" stroke-width="1.2"><path d="M218 44v16m-7-12 14 8m-14 0 14-8M83 29v12m-5-9 10 6m-10 0 10-6"/></g></svg>').replace(/winter-sky|winter-moon-glow/g,id=>id+"-"+kind);
+}
+function winterHat(){
+ if(!data?.winter?.active)return '';
+ return '<g transform="translate(0 -45) rotate(-13)" stroke="#26364a" stroke-width="2.9" stroke-linejoin="round"><path d="M-29 6Q-23-32-5-34 13-38 27-20l13 21-14-5Q11-13 3-10l26 17Z" fill="#e65c79"/><path d="M-17-17Q-6-30 6-27" stroke="#ff9eae" stroke-width="3" stroke-linecap="round" fill="none"/><circle cx="40" cy="1" r="8" fill="#f1fbff"/><rect x="-35" y="-3" width="70" height="15" rx="7.5" fill="#eaf9ff"/><path d="M-28 4h55" stroke="#bfdce8" stroke-width="2" stroke-linecap="round"/></g>';
+}
+function winterStudioGifts(){
+ if(!data?.winter?.active)return '';
+ return '<g transform="translate(45 213)" stroke="#193b50" stroke-width="1.8" stroke-linejoin="round"><ellipse cx="0" cy="13" rx="30" ry="6" fill="#112c40" opacity=".5"/><rect x="-31" y="-11" width="26" height="22" rx="3" fill="#de91ad"/><path d="M-21-11h5v22h-5zM-31-4h26v5h-26z" fill="#f6e7f2" stroke="none"/><rect x="-2" y="-5" width="28" height="18" rx="3" fill="#5996ae"/><path d="M9-5h6v18H9zM-2 1h28v4H-2z" fill="#c8f7ed" stroke="none"/><path d="M-18-11q-13-7-9-11 5-2 9 11 7-13 11-8 2 5-11 8M12-5Q2-14 5-17q5-1 7 12 7-11 11-7 2 5-11 7" fill="none" stroke="#c9f3f5" stroke-width="2.3"/></g>';
+}
+
 const winterEquipped=id=>!!data?.winter?.items?.some(x=>x.id===id&&x.equipped);
 function winterWindow(){
  if(!data?.winter?.active&&!winterEquipped('frost'))return '';
- const dots=Array.from({length:24},(_,i)=>'<circle cx="'+(33+(i*47)%212)+'" cy="'+(28+(i*29)%61)+'" r="'+(i%3===0?1.8:1)+'"/>').join('');
+ const dots=Array.from({length:42},(_,i)=>'<circle cx="'+(33+(i*47)%212)+'" cy="'+(28+(i*29)%61)+'" r="'+(i%3===0?1.8:1)+'"/>').join('');
  return '<g fill="#e1faff" opacity=".8">'+dots+'<path d="M25 92Q43 84 60 91T99 91T138 89T177 91T221 88T252 91V98H25Z"/></g>'+(winterEquipped('frost')?'<g stroke="#c3f6ff" stroke-width="1.1" fill="none" opacity=".94"><path d="M30 25v29m0-14 15-12m-15 17 20 9M30 34l9 3m-9 13 10-2M245 25v26m0-12-15-9m15 15-19 9M245 34l-8 4M245 48l-9-3"/></g>':'');
 }
 function winterTree(){
  if(!data?.winter?.active&&!winterEquipped('tree'))return '';
  const ice=winterEquipped('tree');
- return '<g transform="translate(40 168)" stroke="#142d42" stroke-width="2" stroke-linejoin="round"><ellipse cx="0" cy="40" rx="24" ry="5" fill="#132b42" opacity=".7"/><path d="M-5 23h10v15H-5Z" fill="#8caeaf"/><path d="M0-51 17-22H9L25 3H15L31 28H-31L-15 3H-25L-9-22H-17Z" fill="'+(ice?'#83d7ef':'#397f83')+'"/><path d="M0-51 17-22H0L25 3H6L31 28H0Z" fill="'+(ice?'#c3edf8':'#51a7a5')+'" stroke="none"/><path d="M-13-15Q0-8 14-14M-23 8Q0 21 24 9" stroke="#dcf7f8" stroke-width="2.4" fill="none" stroke-linecap="round"/><g stroke="none" fill="#ffb5cd"><circle cx="-10" cy="-19" r="3"/><circle cx="10" cy="2" r="3"/><circle cx="-15" cy="17" r="3"/></g><g stroke="none" fill="#bbffed"><circle cx="5" cy="-25" r="3"/><circle cx="-7" cy="3" r="3"/><circle cx="17" cy="20" r="3"/></g><path d="M0-64 3-56 11-56 5-51 7-43 0-48-7-43-5-51-11-56-3-56Z" fill="#b9fff2"/></g>';
+ return '<g transform="translate(40 164) scale(1.2)" stroke="#142d42" stroke-width="2" stroke-linejoin="round"><ellipse cx="0" cy="40" rx="24" ry="5" fill="#132b42" opacity=".7"/><path d="M-5 23h10v15H-5Z" fill="#8caeaf"/><path d="M0-51 17-22H9L25 3H15L31 28H-31L-15 3H-25L-9-22H-17Z" fill="'+(ice?'#83d7ef':'#397f83')+'"/><path d="M0-51 17-22H0L25 3H6L31 28H0Z" fill="'+(ice?'#c3edf8':'#51a7a5')+'" stroke="none"/><path d="M-13-15Q0-8 14-14M-23 8Q0 21 24 9" stroke="#dcf7f8" stroke-width="2.4" fill="none" stroke-linecap="round"/><g stroke="none" fill="#ffb5cd"><circle cx="-10" cy="-19" r="3"/><circle cx="10" cy="2" r="3"/><circle cx="-15" cy="17" r="3"/></g><g stroke="none" fill="#bbffed"><circle cx="5" cy="-25" r="3"/><circle cx="-7" cy="3" r="3"/><circle cx="17" cy="20" r="3"/></g><path d="M0-64 3-56 11-56 5-51 7-43 0-48-7-43-5-51-11-56-3-56Z" fill="#b9fff2"/></g>';
 }
 function winterLights(){
  if(!data?.winter?.active&&!winterEquipped('lights'))return '';
  const luxe=winterEquipped('lights');
  return '<g stroke-linecap="round"><path d="M7 5Q62 32 112 6Q165 30 220 6Q274 30 330 5L413 28" fill="none" stroke="#183d50" stroke-width="2"/>'+Array.from({length:20},(_,i)=>{
- const x=12+i*20,y=x>330?5+(x-330)*.28:7+12*Math.sin(Math.PI*((x+1)%110)/110),color=(luxe?['#c6fff5','#9dccff','#cbbeff']:['#a4eddc','#ffd0df','#bde3ff'])[i%3];
- return '<circle cx="'+x+'" cy="'+y+'" r="'+(luxe?7:4)+'" fill="'+color+'" opacity=".22"/><circle cx="'+x+'" cy="'+y+'" r="2.6" fill="'+color+'"/>';
+ const x=12+i*20,y=x>330?5+(x-330)*.28:7+15*Math.sin(Math.PI*((x+1)%110)/110),color=(luxe?['#c6fff5','#9dccff','#cbbeff']:['#a4eddc','#ffd0df','#bde3ff'])[i%3];
+ return '<circle cx="'+x+'" cy="'+y+'" r="'+(luxe?12:8)+'" fill="'+color+'" opacity=".22"/><circle cx="'+x+'" cy="'+y+'" r="3.8" fill="'+color+'"/>';
  }).join('')+'</g>';
 }
 function winterHome(){
  const w=data?.winter;if(!w)return '';
+ if(w.active)return '<button class="winter-banner winter-feature" data-action="winter_open">'+winterBannerArt()+'<span class="winter-feature-copy"><span class="winter-kicker">НОВЫЙ ГОД 2027</span><strong>Зимний<br>хайп</strong><small>Подарки, снежинки и украшения до 10 января</small><span class="winter-feature-bottom"><span class="winter-feature-cta">В событие →</span><span class="winter-banner-balance">❄ '+number(w.snow)+'</span></span></span></button>';
  return '<button class="winter-banner" data-action="winter_open"><span class="winter-banner-icon">❄️</span><span class="grow"><strong>Зимний хайп</strong><small>'+(w.active?'Собирай снежинки · до 10 января':w.shop_open?'Итоги и зимний магазин':'Коллекция и итоги')+'</small></span><span class="winter-banner-balance">❄ '+number(w.snow)+' ›</span></button>';
 }
 let winterSignature='';
@@ -584,7 +679,7 @@ function showWinter(refresh=false){
  const ranks=w.ranking.length?w.ranking.map(r=>'<div class="winter-rank '+(r.mine?'mine':'')+'"><b>#'+r.place+'</b><span class="grow">'+esc(r.name)+(r.mine?' (ты)':'')+'</span><b>'+number(r.score)+' ❄</b></div>').join(''):'<p class="tiny">Пока нет участников.</p>';
  const result=w.result?.reward?'<div class="winter-result"><b>Твоё место: #'+w.result.place+' · '+money(w.result.reward)+'</b><button class="primary" data-action="winter_rank_claim" '+(w.result.claimed?'disabled':'')+'>'+(w.result.claimed?'Награда получена':'Забрать награду')+'</button></div>':'';
  const achievements=w.achievements.map(a=>'<div class="winter-item"><span class="winter-achievement '+(a.earned?'earned':'')+'">'+(a.earned?'✦':'◇')+'</span><div class="grow"><b>'+esc(a.name)+'</b><p class="tiny">'+(a.score?number(a.score)+' заработанных снежинок':a.days+' подарков дня')+'</p></div><span class="tiny">'+(a.earned?'Открыто':'Закрыто')+'</span></div>').join('');
- $('modal-body').innerHTML='<div class="split"><h2 id="modal-title">Зимний хайп</h2><button class="close" data-action="close" aria-label="Закрыть">✕</button></div><div class="winter-hero"><div class="winter-hero-flakes">❄ ✧ ❄</div><div><span class="tiny">'+(w.active?'21 декабря — 10 января':'Сезон завершён')+'</span><h2>'+number(w.snow)+' ❄</h2><span>Твой баланс снежинок</span></div></div>'+today+'<div class="card winter-card"><div class="split"><h3>Зимний магазин</h3><span class="tiny">'+(w.shop_open?'До 17 января':'Закрыт')+'</span></div><p class="tiny">Украшения останутся у тебя навсегда.</p>'+items+'</div><div class="card winter-card"><div class="split"><h3>Зимний рейтинг</h3><b>'+(w.place?'#'+w.place:'—')+'</b></div><p class="tiny">Учитываются все заработанные снежинки. Траты не снижают место. Топ-3 получат игровые ₽ с бонусом по подписчикам.</p><div class="winter-rank-total">Заработано: '+number(w.score)+' ❄</div>'+ranks+result+'</div><div class="card winter-card"><h3>Памятные достижения</h3>'+achievements+'</div>'+(w.promo_code&&data.campaigns?.enabled?'<div class="card winter-card"><h3>Новогодний промокод</h3><p class="tiny">1 000 игровых ₽ и бонус за подписчиков.</p><button class="primary" data-action="winter_promo">'+esc(w.promo_code)+' · Активировать</button></div>':'');
+ $('modal-body').innerHTML='<div class="split"><h2 id="modal-title">Зимний хайп</h2><button class="close" data-action="close" aria-label="Закрыть">✕</button></div><div class="winter-hero">'+winterBannerArt('event')+'<div class="winter-hero-copy"><span class="tiny">'+(w.active?'21 декабря — 10 января':'Сезон завершён')+'</span><h2>'+number(w.snow)+' ❄</h2><span>Твой баланс снежинок</span></div></div>'+today+'<div class="card winter-card"><div class="split"><h3>Зимний магазин</h3><span class="tiny">'+(w.shop_open?'До 17 января':'Закрыт')+'</span></div><p class="tiny">Украшения останутся у тебя навсегда.</p>'+items+'</div><div class="card winter-card"><div class="split"><h3>Зимний рейтинг</h3><b>'+(w.place?'#'+w.place:'—')+'</b></div><p class="tiny">Учитываются все заработанные снежинки. Траты не снижают место. Топ-3 получат игровые ₽ с бонусом по подписчикам.</p><div class="winter-rank-total">Заработано: '+number(w.score)+' ❄</div>'+ranks+result+'</div><div class="card winter-card"><h3>Памятные достижения</h3>'+achievements+'</div>'+(w.promo_code&&data.campaigns?.enabled?'<div class="card winter-card"><h3>Новогодний промокод</h3><p class="tiny">1 000 игровых ₽ и бонус за подписчиков.</p><button class="primary" data-action="winter_promo">'+esc(w.promo_code)+' · Активировать</button></div>':'');
  if(refresh)$('modal-body').scrollTop=scroll;
 }
 
@@ -657,6 +752,7 @@ function studioArt(mode='idle'){
  ${n>=6?`<path d="M120 4h164" stroke="#192e45" stroke-width="7" stroke-linecap="round"/><path d="M140 4v13m117-13v13" stroke="#142d44" stroke-width="4"/><rect x="128" y="14" width="24" height="10" rx="4" fill="${c.accent}"/><rect x="245" y="14" width="24" height="10" rx="4" fill="#ff8d97"/>`:''}
  ${rug}${floorLight}${creatorWall}${lounge}
  ${data?.winter?.active||winterEquipped("tree")?winterTree():` <g transform="translate(18 156)" stroke="#142d42" stroke-width="2.4" stroke-linejoin="round"><path d="M9 19h27l-5 29H14Z" fill="#e38b91"/><path d="M22 19Q2-9 1 4Q0 15 22 19Zm0 0q1-35 14-31 6 10-14 31Zm0 0q23-26 29-8-10 9-29 8" fill="#59baad"/></g>`}
+ ${winterStudioGifts()}
  ${lighting}${softbox}
  <g transform="translate(211 138)" stroke="#142d43" stroke-width="3" stroke-linejoin="round"><rect x="-40" y="-14" width="80" height="75" rx="24" fill="${chair}"/><path d="M-30-6h60v46h-60Z" fill="${chairInset}" stroke="none"/><path d="M0 61v25m-23 3 23-5 23 5" fill="none" stroke-width="5" stroke-linecap="round"/><circle cx="-24" cy="88" r="5" fill="#14293d"/><circle cx="24" cy="88" r="5" fill="#14293d"/></g>
  <g transform="translate(210 122)" stroke="#183348" stroke-width="3" stroke-linejoin="round" stroke-linecap="round">
@@ -670,7 +766,7 @@ function studioArt(mode='idle'){
  <path d="${eyebrows}" stroke="#754e51" stroke-width="2.5" fill="none"/>
  <g class="studio-eyes">${eyes}</g>
  <path class="studio-mouth" d="${mouth}" stroke="#985e67" stroke-width="2.5" fill="${mouthFill}"/><ellipse cx="-20" cy="9" rx="5" ry="3" fill="#f0999c" stroke="none"/><ellipse cx="20" cy="9" rx="5" ry="3" fill="#f0999c" stroke="none"/>
- ${headphones}${moodSparks}
+ ${headphones}${moodSparks}${winterHat()}
  </g>
  <path d="M107 179v45m195-45v45m20-43v35" stroke="#132c40" stroke-width="8" stroke-linecap="round"/>
  <path d="M91 159H298l32 21H120Z" fill="${c.desk}" stroke="#122b40" stroke-width="3" stroke-linejoin="round" />
@@ -709,7 +805,7 @@ function seasonSummary(){const t=data.season;if(!t)return '';return '<div class=
 function seasonPage(){const t=data.season,g=findGenre(t.genre);return headerTitle('Топ блогеров','')+'<div class="rank-switch"><button data-rank-mode="subs">Подписчики</button><button data-rank-mode="week">Просмотры недели</button><button class="active" data-rank-mode="season" aria-pressed="true">Сезон</button></div><div class="card season-card"><div class="split"><h3>Сезон: '+esc(g.name)+'</h3><span class="tiny">'+remainingTime(t.ends-data.now)+'</span></div><div class="season-cover" style="'+coverStyle(g,2)+'"></div><div class="split"><div><h2>'+number(t.points)+' очков</h2><span class="tiny">'+esc(t.league)+' лига · место '+(t.place||'—')+'</span></div><button class="secondary" data-action="compose" data-item="'+esc(g.id)+'">Снять</button></div><p class="subtext">Первые 5 роликов в день: 1 очко, в жанре сезона — 2. Сегодня '+number(t.day_count)+'/5.</p>'+bar(t.points/40*100)+'</div><div class="card"><h3>Награды сезона</h3>'+t.goals.map(x=>'<div class="v10-row"><div class="grow"><b>'+number(x.target)+' очков</b><div class="tiny">+'+money(x.reward)+(x.exclusive?' · коллекционный постер':'')+'</div></div><button class="secondary" data-action="season_claim" data-item="'+esc(x.item)+'" '+(x.claimed||t.points<x.target?'disabled':'')+'>'+(x.claimed?'Получено':'Забрать')+'</button></div>').join('')+t.pending.map(x=>'<div class="v10-row"><div class="grow">Награда прошлого сезона · '+esc(findGenre(x.genre).name)+'</div><button class="secondary" data-action="season_claim" data-item="'+esc(x.item)+'">+'+money(x.reward)+'</button></div>').join('')+'</div>'+titleRow('Лидеры сезона')+(t.leaders.length?t.leaders.map(r=>rankCard(r,true)).join(''):'<div class="card empty">Пока нет участников.</div>')}
 function brandPackages(b){return '<div class="v10-section"><h3>Выбери контракт</h3>'+b.packages.map(x=>'<div class="v10-row"><div class="grow"><b>'+esc(x.name)+'</b><div class="tiny">'+number(x.required_count)+' видео · '+number(x.required_views)+' просмотров · '+x.hours+' ч</div></div><button class="secondary" data-action="brand_accept" data-item="'+esc(b.id)+'" data-package="'+esc(x.id)+'">+'+money(x.reward)+'</button></div>').join('')+'</div>'}
 function home(){
- return homeHero()+campaignHome()+onboarding()+studioPreview()+winterHome()+seasonSummary()+'<div class="stats">'+stat('eye','Просмотры',p().views)+stat('heart','Лайки',p().likes)+stat('video','Ролики',p().count)+'</div>'+trends()+boostStrip()+'<div class="dashboard"><div>'+brandSummary()+tournamentSummary()+battleSummary()+eventCard()+loginReward()+titleRow('Новые публикации','<button class="link-btn" data-tab="video">Все видео →</button>')+postList(3)+'</div><div>'+milestone()+daily()+weeklyGoalCard()+reputationCard()+analytics()+chart()+'</div></div>';
+ return homeHero()+(data.winter?.active?winterHome():'')+campaignHome()+onboarding()+studioPreview()+(!data.winter?.active?winterHome():'')+seasonSummary()+'<div class="stats">'+stat('eye','Просмотры',p().views)+stat('heart','Лайки',p().likes)+stat('video','Ролики',p().count)+'</div>'+trends()+boostStrip()+'<div class="dashboard"><div>'+brandSummary()+tournamentSummary()+battleSummary()+eventCard()+loginReward()+titleRow('Новые публикации','<button class="link-btn" data-tab="video">Все видео →</button>')+postList(3)+'</div><div>'+milestone()+daily()+weeklyGoalCard()+reputationCard()+analytics()+chart()+'</div></div>';
 }
 function content(){return headerTitle('Твой контент','Все публикации и результаты.')+recordAction()+seriesPanel()+'<button class="comment-entry-btn" data-action="comments_open">Комментарии аудитории <small>'+number(p().comments)+' →</small></button>'+titleRow('Все публикации','<span class="subtext">'+number(p().count)+' всего</span>')+'<div class="content-grid">'+postList(60)+'</div>'}
 function gearPanel(){
@@ -1124,6 +1220,7 @@ function ranking(){
 function profilePage(){const s=stage();return headerTitle('Профиль','Твой канал и карьерные достижения.')+hero()+winterHome()+campaignEntry()+supportEntry()+legalEntry()+(data.admin?'<div class="card"><button class="secondary admin-wide" data-action="admin_open">Панель администратора</button></div>':'')+'<div class="card"><h3>Название канала</h3><div class="profile-form" style="margin-top:11px"><input maxlength="24" id="channel-name" aria-label="Название канала" value="'+esc(draftName??p().name)+'"><button class="secondary" data-action="rename">Сохранить</button></div>'+'</div>'+soundPanel()+reputationCard()+plaquesPanel()+specialtiesPage()+medalCard()+leagueInfo()+'<div class="grid2"><div class="card"><div class="subtext">Доход канала</div><h2 class="total-gain">'+money(p().revenue)+'</h2></div><div class="card"><div class="subtext">Комментариев</div><h2>'+number(p().comments)+'</h2></div><div class="card"><div class="subtext">Событий завершено</div><h2>'+number(p().events_done||0)+'</h2></div><div class="card"><div class="subtext">Оборудование</div><h2>'+(p().gear+1)+'/'+data.gear.length+'</h2></div><div class="card"><div class="subtext">Батлов сыграно</div><h2>'+number(p().battles_played||0)+'</h2></div><div class="card"><div class="subtext">Побед в батлах</div><h2 class="total-gain">'+number(p().battle_wins||0)+'</h2></div><div class="card"><div class="subtext">Сотрудников</div><h2>'+number((p().team||[]).length)+'/'+(data.team||[]).length+'</h2></div><div class="card"><div class="subtext">Персональных контрактов</div><h2>'+number(p().brands_done||0)+'</h2></div><div class="card"><div class="subtext">Недельных целей</div><h2>'+number(p().weekly_goals_done||0)+'</h2></div></div>'+titleRow('Карьера')+'<div class="card">'+data.stages.map((a,i)=>'<div class="stage '+(i<s.i?'done':i===s.i?'current':'')+'"><span class="circle">'+(i<s.i?'✓':i+1)+'</span><span>'+esc(a[1])+'</span><span class="subtext">'+number(a[0])+'</span></div>').join('')+'</div>'}
 function render(){
  if(!data)return;
+ syncWinterTheme();
  const name=document.activeElement?.id==='channel-name';if(name&&tab==='profile')return;
  $('balance').innerHTML='<small>БАЛАНС</small>'+money(p().cash);
  $('notifications').innerHTML=announcementButton();
