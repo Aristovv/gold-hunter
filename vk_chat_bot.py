@@ -1,10 +1,11 @@
 """Read-only VK community chat companion for Blogger. Python 3.10+.
 
 This service never receives Mini App or VK payment secrets and cannot grant
-in-game purchases. It gates the sender's own report on VK Donut membership.
+in-game purchases. It gates the sender's own reports and public ranking on VK Donut membership.
 Run next to the game server.py (see CHAT_BOT.md).
 """
 import argparse
+from contextlib import closing
 import hashlib
 import json
 import logging
@@ -23,6 +24,10 @@ API_V = "5.199"
 CHAT_MIN = 2_000_000_000
 DONUT_URL = "https://vk.cc/d58SY1"
 GAME = "https://vk.ru/app54946097"
+PRO_COMMANDS = frozenset(("/инфа", "/топ", "/рост", "/прогноз"))
+GROWTH_KEYS = ("subs", "views", "likes")
+DAY = 86400
+HISTORY_TTL = 3 * DAY
 
 
 class VKError(Exception):
@@ -136,7 +141,7 @@ def read_stats(db_path, vk_id, now=None):
         raise ValueError("Invalid VK ID")
     uid = "vk:" + str(vk_id)
     uri = Path(db_path).resolve().as_uri() + "?mode=ro"
-    with sqlite3.connect(uri, uri=True, timeout=5) as db:
+    with closing(sqlite3.connect(uri, uri=True, timeout=5)) as db:
         db.execute("PRAGMA query_only=ON")
         db.row_factory = sqlite3.Row
         if server.banned(db, uid):
@@ -147,16 +152,20 @@ def read_stats(db_path, vk_id, now=None):
         p = json.loads(row["data"])
         server.refresh(p, time.time() if now is None else now)
         server.collect_debt(p)
-    name = p["name"]
-    # Don't allow a player-chosen name to insert extra lines or VK mention markup.
+    return dict(name=safe_name(p["name"]), **{k: int(p[k]) for k in ("subs", "views", "likes", "cash")})
+
+
+def safe_name(name):
+    # Prevent extra lines, invisible controls and VK mention markup.
     name = "".join(c for c in name if unicodedata.category(c) not in ("Cc", "Cf", "Cs"))
-    name = " ".join(name.split()).replace("[", "［").replace("]", "］")[:80] or "Мой канал"
-    return dict(name=name, **{k: int(p[k]) for k in ("subs", "views", "likes", "cash")})
+    return " ".join(name.split()).replace("[", "［").replace("]", "］")[:80] or "Мой канал"
+
+
+def fmt(n):
+    return f"{n:,}".replace(",", " ")
 
 
 def report(stats):
-    def fmt(n):
-        return f"{n:,}".replace(",", " ")
     return ("📊 Статистика твоего канала\n\n"
             f"🎬 Название: {stats['name']}\n"
             f"👥 Подписчики: {fmt(stats['subs'])}\n"
@@ -166,11 +175,139 @@ def report(stats):
             "⭐ Доступ по подписке VK Donut")
 
 
+
+def read_ranking(db_path, vk_id):
+    """Match the game's public all-time ranking, with no private balances."""
+    if type(vk_id) is not int or vk_id <= 0:
+        raise ValueError("Invalid VK ID")
+    uid = "vk:" + str(vk_id)
+    uri = Path(db_path).resolve().as_uri() + "?mode=ro"
+    eligible = "uid LIKE 'vk:%' AND NOT EXISTS(SELECT 1 FROM admin_bans b WHERE b.uid=creators.uid)"
+    with closing(sqlite3.connect(uri, uri=True, timeout=5)) as db:
+        db.execute("PRAGMA query_only=ON")
+        db.execute("BEGIN")
+        db.row_factory = sqlite3.Row
+        if db.execute("SELECT 1 FROM admin_bans WHERE uid=?", (uid,)).fetchone():
+            return "blocked"
+        player = db.execute("SELECT subscribers FROM creators WHERE uid=?", (uid,)).fetchone()
+        if player is None:
+            return None
+        rows = db.execute(f"SELECT uid,data,subscribers FROM creators WHERE {eligible} "
+                          "ORDER BY subscribers DESC, uid ASC LIMIT 10").fetchall()
+        rank = db.execute(f"SELECT COUNT(*) FROM creators WHERE {eligible} "
+                          "AND (subscribers>? OR (subscribers=? AND uid<?))",
+                          (player["subscribers"], player["subscribers"], uid)).fetchone()[0] + 1
+        total = db.execute(f"SELECT COUNT(*) FROM creators WHERE {eligible}").fetchone()[0]
+        return dict(place=rank, total=total, entries=[
+            dict(name=safe_name(json.loads(r["data"])["name"]),
+                 subs=int(r["subscribers"]), mine=r["uid"] == uid) for r in rows])
+
+
+def ranking_report(ranking):
+    lines = ["🏆 Топ блогеров по подписчикам", ""]
+    for i, row in enumerate(ranking["entries"], 1):
+        marker = ("🥇", "🥈", "🥉")[i-1] if i <= 3 else f"{i}."
+        mine = " (ты)" if row["mine"] else ""
+        lines.append(f"{marker} {row['name']}{mine} — {fmt(row['subs'])}")
+    lines += ["", f"Твоё место: #{fmt(ranking['place'])} из {fmt(ranking['total'])}",
+              "⭐ PRO-блогер"]
+    return "\n".join(lines)
+
+
+class GrowthHistory:
+    """Short-lived, opt-in analytics samples in the bot's own StateDirectory.
+
+    Never write to the game DB. Keep only the sender ID, time and three totals.
+    At most one sample/hour, retained for three days.
+    """
+    def __init__(self, path):
+        self.path = Path(path)
+
+    def prune(self, now):
+        if not self.path.exists():
+            return
+        with closing(sqlite3.connect(self.path, timeout=3)) as db, db:
+            db.execute("PRAGMA secure_delete=ON")
+            db.execute("DELETE FROM samples WHERE ts < ?", (now - HISTORY_TTL,))
+
+    def forget(self, uid):
+        if self.path.exists():
+            with closing(sqlite3.connect(self.path, timeout=3)) as db, db:
+                db.execute("PRAGMA secure_delete=ON")
+                db.execute("DELETE FROM samples WHERE uid=?", (uid,))
+
+    def sample(self, uid, stats, now):
+        now = int(now)
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        with closing(sqlite3.connect(self.path, timeout=3)) as db, db:
+            db.execute("PRAGMA secure_delete=ON")
+            db.execute("""CREATE TABLE IF NOT EXISTS samples (
+                uid INTEGER NOT NULL, hour INTEGER NOT NULL, ts INTEGER NOT NULL,
+                subs INTEGER NOT NULL, views INTEGER NOT NULL, likes INTEGER NOT NULL,
+                PRIMARY KEY(uid, hour))""")
+            db.execute("DELETE FROM samples WHERE ts < ?", (now - HISTORY_TTL,))
+            # Prefer a baseline near 24 hours ago; partial periods are labelled.
+            prev = db.execute(
+                "SELECT ts,subs,views,likes FROM samples WHERE uid=? AND ts < ? "
+                "AND ts >= ? ORDER BY ABS(ts-?), ts DESC LIMIT 1",
+                (uid, now, now - HISTORY_TTL, now - DAY)).fetchone()
+            db.execute("INSERT OR IGNORE INTO samples VALUES (?,?,?,?,?,?)",
+                       (uid, now // 3600, now, *(stats[k] for k in GROWTH_KEYS)))
+        if prev is None:
+            return None
+        return now - prev[0], {k: stats[k] - prev[i+1] for i, k in enumerate(GROWTH_KEYS)}
+
+
+def duration_label(seconds):
+    if seconds < 60:
+        return "менее минуты"
+    hours, minutes = divmod(seconds // 60, 60)
+    return (f"{hours} ч {minutes} мин" if hours else f"{minutes} мин")
+
+
+def growth_report(stats, history):
+    head = f"📈 Рост канала «{stats['name']}»"
+    if history is None:
+        return head + "\n\nПервый замер сохранён! Повтори /рост позже, чтобы увидеть изменения. Замеры хранятся до 3 дней."
+    elapsed, growth = history
+    lines = [head, "", f"За {duration_label(elapsed)} между замерами:"]
+    for key, label in zip(GROWTH_KEYS, ("👥 Подписчики", "👁 Просмотры", "❤️ Лайки")):
+        v = growth[key]
+        lines.append(f"{label}: {'+' if v > 0 else ''}{fmt(v)}")
+    return "\n".join(lines + ["", "⭐ PRO-блогер"])
+
+
+def forecast_report(stats, history):
+    head = f"🔮 Прогноз канала «{stats['name']}»"
+    if history is None or history[0] < 3600:
+        return head + "\n\nДля прогноза нужны два замера с интервалом не менее часа. Повтори /прогноз позже. Замеры хранятся до 3 дней."
+    elapsed, growth = history
+    lines = [head, "", "Оценка на следующие 24 часа:", ""]
+    for key, label in zip(GROWTH_KEYS, ("👥 Подписчики", "👁 Просмотры", "❤️ Лайки")):
+        current = stats[key]
+        projected = max(0, current + round(growth[key] * DAY / elapsed))
+        delta = projected - current
+        lines.append(f"{label}: ≈ {fmt(projected)} ({'+' if delta > 0 else ''}{fmt(delta)})")
+    return "\n".join(lines + ["", f"По темпу за {duration_label(elapsed)} между замерами.",
+                              "Это ориентир, а не гарантированный результат."])
+
+
+PRO_HELP = ("⭐ PRO-блогер — 99 ₽ в месяц\n\n"
+            "📊 /инфа — статистика твоего канала.\n"
+            "🏆 /топ — топ-10 и твоё место.\n"
+            "📈 /рост — изменения между замерами.\n"
+            "🔮 /прогноз — оценка роста на 24 часа.\n\n"
+            "Ответы видны участникам чата. /рост и /прогноз "
+            "сохраняют историю трёх счётчиков до 3 дней для расчётов.")
+
+
 class Bot:
     def __init__(self, vk, db_path, state_file, owner_id):
         self.vk, self.db_path, self.state_file, self.owner_id = vk, db_path, Path(state_file), owner_id
         self.peer = None
         self.recent = {}
+        self.history = GrowthHistory(self.state_file.with_name('growth.sqlite3'))
+        self.next_prune = 0
         if self.state_file.exists():
             peer = int(self.state_file.read_text().strip())
             if peer <= CHAT_MIN:
@@ -206,7 +343,7 @@ class Bot:
             self.bind(peer)
             self.vk.send(m, "✅ Официальный чат привязан. Команда /инфа готова к проверке.")
             return
-        if peer != self.peer or command != "/инфа":
+        if peer != self.peer or command not in PRO_COMMANDS | {"/про"}:
             return
         now = time.monotonic()
         # At most one reply per user per 20 seconds; bounded memory.
@@ -216,31 +353,54 @@ class Bot:
         self.recent[uid] = now
         link_button = None
         try:
-            if not self.vk.is_don(uid):
-                reply = ("🔒 Команда /инфа доступна только PRO-блогерам.\n\n"
+            if command == "/про":
+                reply = PRO_HELP
+                link_button = ("⭐ Оформить PRO", DONUT_URL)
+            elif not self.vk.is_don(uid):
+                reply = (f"🔒 Команда {command} доступна только PRO-блогерам.\n\n"
                          "⭐ PRO-подписка — 99 ₽ в месяц.\n"
-                         "📊 Подробная статистика твоего канала прямо в чате.")
+                         "📊 Подробная статистика твоего канала прямо в чате.\n"
+                         "Все возможности: /про")
                 link_button = ("⭐ Оформить PRO", DONUT_URL)
             else:
-                stats = read_stats(self.db_path, uid)
+                stats = (read_ranking(self.db_path, uid) if command == "/топ"
+                         else read_stats(self.db_path, uid))
                 if stats is None:
+                    if command in ("/рост", "/прогноз"):
+                        self.history.forget(uid)
                     reply = f"🎬 Твой игровой аккаунт ещё не найден. Открой игру: {GAME}"
                 elif stats == "blocked":
                     reply = "Твой игровой аккаунт заблокирован. Обратись в поддержку сообщества."
-                else:
+                elif command == "/инфа":
                     reply = report(stats)
-        except (VKError, sqlite3.Error, OSError, ValueError, KeyError, TypeError):
-            LOG.warning("Unable to verify donor or load game stats")
+                elif command == "/топ":
+                    reply = ranking_report(stats)
+                else:
+                    history = self.history.sample(uid, stats, time.time())
+                    reply = (growth_report(stats, history) if command == "/рост"
+                             else forecast_report(stats, history))
+        except (VKError, sqlite3.Error, OSError, ValueError, KeyError, TypeError) as exc:
+            LOG.warning("Unable to verify donor or load game stats (%s, %s)", command, type(exc).__name__)
             reply = "⚠️ Не удалось проверить подписку или получить статистику. Попробуй позже."
         if link_button is not None:
             self.vk.send(m, reply, link_button=link_button)
         else:
             self.vk.send(m, reply)
 
+    def prune_history(self):
+        now = time.time()
+        if now >= self.next_prune:
+            self.next_prune = now + 3600
+            try:
+                self.history.prune(now)
+            except (OSError, sqlite3.Error):
+                LOG.warning("Unable to prune bot analytics history")
+
     def run(self):
         state = None
         delay = 1
         while True:
+            self.prune_history()
             try:
                 if state is None:
                     state = self.vk.poll_server()
@@ -291,7 +451,8 @@ def main():
             print("Long Poll: OK")
             print("VK Donut list: OK; owner listed =", vk.is_don(owner_id))
             read_stats(db_path, owner_id)
-            print("Game database: OK (read-only)")
+            read_ranking(db_path, owner_id)
+            print("Game database and ranking: OK (read-only)")
         except (VKError, sqlite3.Error, OSError, ValueError, KeyError, TypeError):
             sys.exit("Setup check failed. Verify community token, Long Poll, Donut and game database.")
     else:
@@ -301,3 +462,4 @@ def main():
 
 if __name__ == "__main__":
     main()
+
