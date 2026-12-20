@@ -247,6 +247,31 @@ class TestBot(unittest.TestCase):
             self.bot.event(update("/инфа"))
             self.assertIn("Статистика твоего канала", self.vk.sent[-1][1])
 
+    def test_complimentary_owner_access_and_no_other_bypass(self):
+        stats = dict(name="Канал владельца", subs=10, views=100, likes=3, cash=555)
+        with patch("vk_chat_bot.read_stats", return_value=stats) as read:
+            self.bot.event(update("/инфа", uid=7))
+            read.assert_called_once_with(self.root / "game.db", 7)
+            self.assertIn("доступ владельца", self.vk.sent[-1][1])
+            self.assertFalse(self.vk.checked)
+            self.bot.recent.clear()
+            self.bot.event(update("/рост", uid=7))
+            self.assertIn("Первый замер", self.vk.sent[-1][1])
+            self.bot.recent.clear()
+            self.bot.event(update("/прогноз", uid=7))
+            self.assertIn("не менее часа", self.vk.sent[-1][1])
+        self.bot.recent.clear()
+        with patch("vk_chat_bot.read_ranking", return_value={"entries": [], "place": 1, "total": 1}) as rank:
+            self.bot.event(update("/топ", uid=7))
+            rank.assert_called_once_with(self.root / "game.db", 7)
+        self.assertFalse(self.vk.checked)
+        self.bot.recent.clear()
+        with patch("vk_chat_bot.read_stats") as read:
+            self.bot.event(update("/инфа", uid=8))
+            read.assert_not_called()
+        self.assertEqual(self.vk.checked, [8])
+        self.assertIn("🔒", self.vk.sent[-1][1])
+
     def test_membership_pagination_and_failure(self):
         vk = VK("test", 123)
         with patch.object(vk, "call", side_effect=[
@@ -265,4 +290,5 @@ class TestBot(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
 
