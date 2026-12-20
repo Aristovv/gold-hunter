@@ -450,5 +450,33 @@ console.log('Version 14 promotions, gifts and news render tests passed.');
  vm.runInContext('closeModal()',context);await vm.runInContext('api("state")',context);
  assert.strictEqual(vm.runInContext('blockedSupport',context),null);
  console.log('Version 16 support, offline recovery and appeal render tests passed.');
+ vm.runInContext('tab="profile";render()',context);
+ const profileDocs=document.getElementById('main').innerHTML;
+ assert(profileDocs.includes('data-action="legal_open" data-item="rules"'));
+ assert(profileDocs.includes('data-action="legal_open" data-item="privacy"'));
+ vm.runInContext('tab="shop";shopMode="donate";render()',context);
+ assert(document.getElementById('main').innerHTML.includes('Политика конфиденциальности'));
+ vm.runInContext('showSupport()',context);
+ assert(document.getElementById('modal-body').innerHTML.includes('Правила игры'));
+ let legalRequests=[];
+ context.fetch=async (url,opts)=>{
+   legalRequests.push({url,opts});
+   return {ok:true,json:async()=>({kind:'privacy',status:'Проект редакции',sections:[{title:'Оператор',paragraphs:['Текст <script> & условия']}]})};
+ };
+ await vm.runInContext('showLegal("privacy")',context);
+ assert.strictEqual(legalRequests[0].url,'/api/blogger?legal=privacy&format=json');
+ assert.strictEqual(legalRequests[0].opts.credentials,'omit');
+ assert(!legalRequests[0].opts.body);
+ assert(document.getElementById('modal-body').innerHTML.includes('Текст &lt;script&gt; &amp; условия'));
+ assert(document.getElementById('modal-body').innerHTML.includes('Официальное сообщество'));
+ assert(document.getElementById('modal-body').innerHTML.includes('data-item="rules"'));
+ context.fetch=async()=>{throw new Error('offline')};
+ await vm.runInContext('showLegal("rules")',context);
+ assert(document.getElementById('modal-body').innerHTML.includes('Не удалось загрузить документ'));
+ assert(document.getElementById('modal-body').innerHTML.includes('href="/api/blogger?legal=rules"'));
+ vm.runInContext('closeModal()',context);
+ assert.strictEqual(vm.runInContext('modalMode',context),'');
+ console.log('Legal document render, anonymous GET and retry tests passed.');
+
 
 })().catch(err=>{console.error(err);process.exitCode=1});

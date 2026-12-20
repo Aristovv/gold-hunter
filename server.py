@@ -14,6 +14,7 @@ import unicodedata
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qsl, urlencode, urlsplit
+from legal_documents import get_document, document_html
 
 ROOT = Path(__file__).resolve().parent
 DB = Path(os.environ.get("BLOGGER_DB", "/var/lib/gospodstvo/blogger.db"))
@@ -1669,7 +1670,23 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
     def do_GET(self):
-        path=urlsplit(self.path).path
+        target=urlsplit(self.path)
+        path=target.path
+        # Public, read-only legal pages: no login, no DB writes, no payment code.
+        if path in ("/privacy","/rules","/api/blogger/legal") or (path in ("/","/index.html","/api/blogger") and target.query.startswith("legal=")):
+            try:
+                pairs=parse_qsl(target.query,keep_blank_values=True,max_num_fields=10)
+                args=dict(pairs)
+                if len(args)!=len(pairs):raise ValueError()
+            except ValueError:
+                self.reply(400,{"error":"Неверный запрос"});return
+            kind=path[1:] if path in ("/privacy","/rules") else args.get("legal","")
+            doc=get_document(kind)
+            if doc is None:
+                self.reply(404,{"error":"Документ не найден"});return
+            if args.get("format")=="json" or path=="/api/blogger/legal":
+                self.reply(200,doc);return
+            self.reply(200,document_html(kind),"text/html; charset=utf-8");return
         if path in ("/","/index.html"):
             self.reply(200,(ROOT/"index.html").read_bytes(),"text/html; charset=utf-8")
         elif path=="/health":

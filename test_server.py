@@ -14,6 +14,42 @@ from urllib.parse import urlencode
 
 import server as s
 
+class LegalDocumentsTest(unittest.TestCase):
+    def test_public_read_only_documents(self):
+        import threading
+        import urllib.request
+        import urllib.error
+        from legal_documents import get_document
+        with tempfile.TemporaryDirectory() as d:
+            old=s.DB
+            s.DB=Path(d)/"must-not-be-created.db"
+            srv=s.ThreadingHTTPServer(("127.0.0.1",0),s.Handler)
+            thread=threading.Thread(target=srv.serve_forever,daemon=True);thread.start()
+            base="http://127.0.0.1:"+str(srv.server_address[1])
+            try:
+                for kind in ("rules","privacy"):
+                    with urllib.request.urlopen(base+"/api/blogger?legal="+kind+"&format=json",timeout=3) as r:
+                        self.assertEqual(r.status,200)
+                        self.assertEqual(json.load(r),get_document(kind))
+                        self.assertEqual(r.headers["Cache-Control"],"no-store")
+                    with urllib.request.urlopen(base+"/api/blogger?legal="+kind,timeout=3) as r:
+                        html=r.read().decode()
+                        self.assertIn(get_document(kind)["title"],html)
+                        self.assertIn("Акимов Василий Евгеньевич",html)
+                        self.assertIn("https://vk.ru/blogger_game",html)
+                        self.assertNotIn("<script",html)
+                    with urllib.request.urlopen(base+"/"+kind,timeout=3) as r:
+                        self.assertEqual(r.status,200)
+                with self.assertRaises(urllib.error.HTTPError) as err:
+                    urllib.request.urlopen(base+"/api/blogger?legal=unknown",timeout=3)
+                self.assertEqual(err.exception.code,404)
+                with self.assertRaises(urllib.error.HTTPError) as err:
+                    urllib.request.urlopen(base+"/api/blogger?legal=rules&legal=privacy",timeout=3)
+                self.assertEqual(err.exception.code,400)
+                self.assertFalse(s.DB.exists())
+            finally:srv.shutdown();srv.server_close();s.DB=old
+
+
 class GameTest(unittest.TestCase):
     def setUp(self):
         self.temp=tempfile.TemporaryDirectory()
