@@ -7,7 +7,9 @@ import unittest
 from unittest.mock import patch
 
 import server
-from vk_chat_bot import Bot, VK, VKError, read_stats, report, DONUT_URL
+from vk_chat_bot import (Bot, VK, VKError, read_stats, report, DONUT_URL,
+                         read_ranking, ranking_report, GrowthHistory,
+                         growth_report, forecast_report, DAY, HISTORY_TTL)
 
 
 class FakeVK:
@@ -134,6 +136,117 @@ class TestBot(unittest.TestCase):
         self.assertEqual(read_stats(db, 8, now), "blocked")
         self.assertEqual(db.read_bytes(), before)
 
+    def test_new_commands_are_gated_and_no_history_for_nondonor(self):
+        for command in ("/топ", "/рост", "/прогноз"):
+            self.bot.recent.clear()
+            with patch("vk_chat_bot.read_stats") as read, patch("vk_chat_bot.read_ranking") as rank:
+                self.bot.event(update(command))
+                read.assert_not_called()
+                rank.assert_not_called()
+            self.assertIn(command, self.vk.sent[-1][1])
+            self.assertEqual(self.vk.buttons[-1], ("⭐ Оформить PRO", DONUT_URL))
+        self.assertFalse(self.bot.history.path.exists())
+
+    def test_pro_help_public_no_database_or_membership(self):
+        self.bot.event(update("/про"))
+        self.assertEqual(self.vk.checked, [])
+        self.assertIn("/прогноз", self.vk.sent[0][1])
+        self.assertIn("3 дней", self.vk.sent[0][1])
+        self.assertFalse(self.bot.history.path.exists())
+
+    def test_new_commands_bound_chat_only(self):
+        for command in ("/топ", "/рост", "/прогноз", "/про"):
+            self.bot.event(update(command, peer=2000000002))
+            self.bot.event(update(command + " 42"))
+        self.assertFalse(self.vk.sent)
+
+    def test_rank_matches_game_and_excludes_demo_banned_and_private_data(self):
+        db = self.root / "game.db"
+        with sqlite3.connect(db) as con:
+            con.execute("CREATE TABLE creators(uid TEXT PRIMARY KEY, data TEXT NOT NULL, subscribers INTEGER)")
+            con.execute("CREATE TABLE admin_bans(uid TEXT PRIMARY KEY)")
+            players = [("vk:5", 400), ("vk:2", 400), ("vk:7", 100), ("vk:8", 99999),
+                       ("demo:1", 999999)] + [(f"vk:{i}", 200) for i in range(10, 25)]
+            con.executemany("INSERT INTO creators VALUES (?,?,?)",
+                            [(uid, json.dumps({"name": uid, "cash": 777777}), subs)
+                             for uid, subs in players])
+            con.execute("INSERT INTO admin_bans VALUES ('vk:8')")
+        before = db.read_bytes()
+        rank = read_ranking(db, 5)
+        self.assertEqual(rank["place"], 2)
+        self.assertEqual(len(rank["entries"]), 10)
+        self.assertEqual(rank["total"], 18)
+        self.assertTrue(rank["entries"][1]["mine"])
+        self.assertEqual(read_ranking(db, 7)["place"], 18)
+        self.assertEqual(read_ranking(db, 8), "blocked")
+        self.assertIsNone(read_ranking(db, 9))
+        out = ranking_report(rank)
+        self.assertNotIn("777777", out)
+        self.assertNotIn("demo", out)
+        self.assertNotIn("vk:8", out)
+        self.assertEqual(db.read_bytes(), before)
+
+    def test_growth_history_real_changes_isolation_and_retention(self):
+        h = GrowthHistory(self.root / "growth.sqlite3")
+        t = 1728000
+        stats = dict(name="A", subs=10, views=100, likes=3, cash=555)
+        self.assertIsNone(h.sample(5, stats, t))
+        changed = dict(stats, subs=15, views=140, likes=7)
+        self.assertIsNone(h.sample(8, changed, t+DAY))
+        elapsed, changes = h.sample(5, changed, t+DAY)
+        self.assertEqual(elapsed, DAY)
+        self.assertEqual(changes, {"subs": 5, "views": 40, "likes": 4})
+        self.assertIn("+5", growth_report(changed, (elapsed, changes)))
+        self.assertIn("≈ 20 (+5)", forecast_report(changed, (elapsed, changes)))
+        self.assertIn("не гарантированный", forecast_report(changed, (elapsed, changes)))
+        self.assertIn("не менее часа", forecast_report(changed, (10, changes)))
+        with sqlite3.connect(h.path) as con:
+            self.assertEqual(len(con.execute("SELECT * FROM samples").fetchall()), 3)
+            self.assertNotIn("cash", [r[1] for r in con.execute("PRAGMA table_info(samples)")])
+        h.sample(5, changed, t+DAY+10)
+        with sqlite3.connect(h.path) as con:
+            self.assertEqual(len(con.execute("SELECT * FROM samples").fetchall()), 3)
+        h.forget(8)
+        h.prune(t+HISTORY_TTL+DAY+1)
+        with sqlite3.connect(h.path) as con:
+            self.assertEqual(con.execute("SELECT COUNT(*) FROM samples").fetchone()[0], 0)
+
+    def test_donor_growth_and_forecast_use_same_sender_and_history(self):
+        self.vk.donor = True
+        stats = dict(name="A", subs=10, views=100, likes=3, cash=555)
+        with patch("vk_chat_bot.read_stats", return_value=stats) as read:
+            self.bot.event(update("/рост"))
+            self.assertIn("Первый замер", self.vk.sent[-1][1])
+            self.assertIsNone(self.vk.buttons[-1])
+            self.bot.recent.clear()
+            self.bot.event(update("/прогноз"))
+            self.assertIn("не менее часа", self.vk.sent[-1][1])
+            self.assertEqual(read.call_count, 2)
+            for call in read.call_args_list:
+                self.assertEqual(call.args, (self.root / "game.db", 5))
+        self.bot.recent.clear()
+        self.vk.donor = False
+        with patch("vk_chat_bot.read_stats") as read:
+            self.bot.event(update("/рост"))
+            read.assert_not_called()
+        self.assertIn("🔒", self.vk.sent[-1][1])
+
+    def test_donor_rank_and_history_failure_do_not_break_info(self):
+        self.vk.donor = True
+        with patch("vk_chat_bot.read_ranking", return_value={"entries": [], "place": 1, "total": 1}) as rank:
+            self.bot.event(update("/топ"))
+            rank.assert_called_once_with(self.root / "game.db", 5)
+            self.assertIn("#1", self.vk.sent[-1][1])
+        stats = dict(name="A", subs=10, views=100, likes=3, cash=555)
+        self.bot.recent.clear()
+        with patch("vk_chat_bot.read_stats", return_value=stats), patch.object(
+            self.bot.history, "sample", side_effect=sqlite3.OperationalError("history error")):
+            self.bot.event(update("/рост"))
+            self.assertIn("Попробуй позже", self.vk.sent[-1][1])
+            self.bot.recent.clear()
+            self.bot.event(update("/инфа"))
+            self.assertIn("Статистика твоего канала", self.vk.sent[-1][1])
+
     def test_membership_pagination_and_failure(self):
         vk = VK("test", 123)
         with patch.object(vk, "call", side_effect=[
@@ -152,3 +265,4 @@ class TestBot(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
