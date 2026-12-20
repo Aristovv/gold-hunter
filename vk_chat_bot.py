@@ -165,14 +165,14 @@ def fmt(n):
     return f"{n:,}".replace(",", " ")
 
 
-def report(stats):
+def report(stats, *, owner=False):
     return ("📊 Статистика твоего канала\n\n"
             f"🎬 Название: {stats['name']}\n"
             f"👥 Подписчики: {fmt(stats['subs'])}\n"
             f"👁 Просмотры: {fmt(stats['views'])}\n"
             f"❤️ Лайки: {fmt(stats['likes'])}\n"
             f"💰 Деньги: {fmt(stats['cash'])} игровых ₽\n\n"
-            "⭐ Доступ по подписке VK Donut")
+            + ("⭐ PRO — доступ владельца" if owner else "⭐ Доступ по подписке VK Donut"))
 
 
 
@@ -356,7 +356,9 @@ class Bot:
             if command == "/про":
                 reply = PRO_HELP
                 link_button = ("⭐ Оформить PRO", DONUT_URL)
-            elif not self.vk.is_don(uid):
+            # Complimentary access only for the configured, authenticated VK owner.
+            # No VK Donut payment, membership or game account is modified.
+            elif uid != self.owner_id and not self.vk.is_don(uid):
                 reply = (f"🔒 Команда {command} доступна только PRO-блогерам.\n\n"
                          "⭐ PRO-подписка — 99 ₽ в месяц.\n"
                          "📊 Подробная статистика твоего канала прямо в чате.\n"
@@ -372,7 +374,7 @@ class Bot:
                 elif stats == "blocked":
                     reply = "Твой игровой аккаунт заблокирован. Обратись в поддержку сообщества."
                 elif command == "/инфа":
-                    reply = report(stats)
+                    reply = report(stats, owner=uid == self.owner_id)
                 elif command == "/топ":
                     reply = ranking_report(stats)
                 else:
@@ -462,4 +464,5 @@ def main():
 
 if __name__ == "__main__":
     main()
+
 
