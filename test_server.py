@@ -362,7 +362,7 @@ class GameTest(unittest.TestCase):
         s.refresh(self.p,self.now+2)
         self.assertTrue(self.p["notices"][0]["read"])
         state=s.public_state(self.db,self.uid,self.p,self.now)
-        self.assertEqual(state["version"],16)
+        self.assertEqual(state["version"],17)
         self.assertEqual(sum(a["earned"] for a in state["plaques"]),2)
 
     def test_v9_view_alerts_and_stable_comments(self):
@@ -1172,3 +1172,84 @@ class CampaignTest(unittest.TestCase):
 
 
 if __name__=="__main__":unittest.main()
+
+class WinterTest(unittest.TestCase):
+    def setUp(self):
+        GameTest.setUp(self)
+        self.now=s.WINTER_START+3600
+        self.p=s.new_player(self.uid,self.now)
+        s.refresh(self.p,self.now)
+        s.save_player(self.db,self.uid,self.p)
+
+    def tearDown(self):
+        GameTest.tearDown(self)
+
+    def act(self,cmd,**kw):
+        return s.action(self.db,self.uid,self.p,dict(action=cmd,**kw),self.now)
+
+    def state(self):
+        return s.public_winter(self.db,self.uid,self.p,self.now)
+
+    def test_calendar_publish_shop_and_permanent_rewards(self):
+        self.assertEqual(len(self.state()["calendar"]),21)
+        before=self.p["cash"]
+        self.act("winter_gift")
+        self.assertEqual(self.p["cash"],before+120)
+        self.assertEqual(self.state()["snow"],15)
+        with self.assertRaises(s.GameError):self.act("winter_gift")
+        with self.assertRaises(s.GameError):self.act("winter_task")
+        for i in range(9):
+            self.p["energy"]=100
+            self.now+=s.PUBLISH_COOLDOWN+1
+            self.act("publish",genre="games",format="short",idea="winter")
+        self.assertEqual(self.p["count"],9)
+        self.assertEqual(self.state()["pubs"],8)
+        self.assertEqual(self.state()["snow"],79)
+        self.act("winter_task")
+        self.assertEqual(self.state()["score"],91)
+        self.act("winter_buy",item="tree")
+        self.assertEqual(self.state()["snow"],26)
+        self.assertEqual(self.state()["score"],91)
+        self.assertTrue(self.state()["items"][0]["equipped"])
+        with self.assertRaises(s.GameError):self.act("winter_buy",item="tree")
+        self.now=s.WINTER_START+86400
+        self.assertEqual(self.state()["calendar"][:2],["claimed","today"])
+        self.assertEqual(self.state()["pubs"],0)
+        self.act("winter_gift")
+        self.now=s.WINTER_END
+        self.assertFalse(self.state()["active"])
+        with self.assertRaises(s.GameError):self.act("winter_gift")
+        with self.assertRaises(s.GameError):self.act("publish",genre="games",format="short",idea="winter")
+        self.now=s.WINTER_SHOP_END
+        with self.assertRaises(s.GameError):self.act("winter_buy",item="lights")
+        self.act("winter_equip",item="tree")
+        self.assertFalse(self.state()["items"][0]["equipped"])
+        self.assertTrue(self.state()["items"][0]["owned"])
+
+    def test_promo_and_frozen_scope_ranking(self):
+        self.p["subs"]=2500
+        s.save_player(self.db,self.uid,self.p)
+        before=self.p["cash"]
+        self.assertIn("Награда получена",self.act("promo_redeem",code="NEWYEAR2027"))
+        self.assertEqual(self.p["cash"],before+1100)
+        self.assertIn("уже получена",self.act("promo_redeem",code="NEWYEAR2027"))
+        for uid,score in [(self.uid,80),("vk:101",90),("demo:xy",500),("vk:102",200)]:
+            if uid!=self.uid:s.save_player(self.db,uid,s.new_player(uid,self.now))
+            s.winter_credit(self.db,uid,score)
+        self.db.execute("INSERT INTO admin_bans(uid,reason,created) VALUES('vk:102','test',?)",(self.now,))
+        self.assertEqual(self.state()["place"],2)
+        self.assertEqual([x["score"] for x in self.state()["ranking"]],[90,80])
+        self.now=s.WINTER_END
+        s.finalize_winter(self.db,self.now)
+        result=self.state()["result"]
+        self.assertEqual(result["place"],2)
+        self.assertEqual(result["reward"],1050)
+        self.assertEqual(self.state()["ranking"][0]["score"],90)
+        before=self.p["cash"]
+        self.act("winter_rank_claim")
+        self.assertEqual(self.p["cash"],before+1050)
+        with self.assertRaises(s.GameError):self.act("winter_rank_claim")
+        s.finalize_winter(self.db,self.now+1000)
+        self.assertEqual(self.state()["result"]["claimed"],1)
+        self.assertFalse(s.winter_ideas(self.now)==s.winter_ideas(self.now-1))
+        self.assertIsNone(self.state()["promo_code"])
