@@ -3,7 +3,7 @@ const fs = require('fs'), vm = require('vm'), assert = require('assert');
 const code = fs.readFileSync('index.html','utf8').match(/<script>\s*([\s\S]*?)<\/script>/)[1];
 const state = {
   player:{name:'Мой канал',cash:500,subs:15,views:200,likes:15,comments:1,revenue:32,events_done:1,studio_boost:2,count:1,energy:90,energy_at:1800000000,gear:0,posts:[{id:'one',genre:'games',format:'short',title:'Тестовый ролик',at:1800000000,duration:2700,views:200,subs:15,likes:15,comments:1,revenue:32,can_promote:true,cover:2,comment_preview:["Отличный игровой момент!"]}],daily_count:1,daily_claimed:false,login_day:-1,login_streak:0,milestones:[],ads:[],boost:0},
-  genres:[{id:'games',name:'Игры',color:'#8954ed',icon:'🎮'}],formats:[{id:'short',name:'Короткий ролик',energy:10,duration:2700}],gear:[{id:'phone',name:'Смартфон',factor:1,price:0,desc:'Старт'}],trends:['games'],milestones:[[10,100],[100,400]],stages:[[0,'Новичок'],[1000,'Микроблогер']],promotion:{short:100},ranking:[{id:'player:11111111111111111111111111111111',name:'Мой канал',mine:true,place:1,subs:15}],ads:[],incoming:[],comments:['Класс!'],energy_period:60,now:1800000010,place:1,version:5,event:{id:"event-a",genre:"games",title:"Творческий челлендж",desc:"Игровое событие",options:[{id:"entry",title:"Участвовать",energy:10,cash:120,boost:1}]}
+  genres:[{id:'games',name:'Игры',color:'#8954ed',icon:'🎮'}],formats:[{id:'short',name:'Короткий ролик',energy:10,duration:2700}],gear:[{id:'phone',name:'Смартфон',factor:1,price:0,desc:'Старт'}],trends:['games'],milestones:[[10,100],[100,400]],stages:[[0,'Новичок'],[1000,'Микроблогер']],promotion:{short:100},ranking:[{id:'vk:1',name:'Мой канал',mine:true,place:1,subs:15}],ads:[],incoming:[],comments:['Класс!'],energy_period:60,now:1800000010,place:1,version:5,event:{id:"event-a",genre:"games",title:"Творческий челлендж",desc:"Игровое событие",options:[{id:"entry",title:"Участвовать",energy:10,cash:120,boost:1}]}
 };
 const els = new Map();
 function makeEl(){return {innerHTML:'',textContent:'',className:'',style:{},classList:{add(){},remove(){},toggle(){}},addEventListener(){},querySelector(){return {focus(){}}},focus(){}}}
@@ -18,33 +18,30 @@ assert(document.getElementById('main').innerHTML.includes('Творческий 
 for(const name of ['video','shop','rank','profile'])vm.runInContext('tab='+JSON.stringify(name)+';render()',context);
 state.player.subs=150;
 state.ranking=[
- {id:'player:11111111111111111111111111111111',name:'aristov',mine:true,place:1,subs:150,vk_profile:{id:'1',first_name:'Иван',last_name:'Иванов',photo_200:'https://sun9-2.userapi.com/a.jpg?x=1&y=2'}},
- {id:'player:22222222222222222222222222222222',name:'Другой канал',mine:false,place:2,subs:120,vk_profile:{id:'2',first_name:'Анна',last_name:'Петрова',photo_200:'https://evil.test/a.jpg'}},
- {id:'player:33333333333333333333333333333333',name:'Старый канал',mine:false,place:3,subs:7,vk_profile:null}
+ {id:'vk:1',name:'aristov',mine:true,place:1,subs:150,vk_profile:{id:'1',first_name:'Иван',last_name:'Иванов',photo_200:'https://sun9-2.userapi.com/a.jpg?x=1&y=2'}},
+ {id:'vk:2',name:'Другой канал',mine:false,place:2,subs:120,vk_profile:{id:'2',first_name:'Анна',last_name:'Петрова',photo_200:'https://evil.test/a.jpg'}},
+ {id:'vk:3',name:'Старый канал',mine:false,place:3,subs:7,vk_profile:null}
 ];
 vm.runInContext('tab="rank";render()',context);
 const leaderboard=document.getElementById('main').innerHTML;
-assert(leaderboard.includes('aristov (ты)'));
-assert(!leaderboard.includes('Иван Иванов'));
-assert(!leaderboard.includes('Анна Петрова'));
-assert(leaderboard.includes('Другой канал'));
+assert(leaderboard.includes('Иван Иванов (ты)'));
+assert(leaderboard.includes('Анна Петрова'));
 assert(leaderboard.includes('aristov'));
-assert(!leaderboard.includes('href="https://vk.com/id1"'));
-assert(!leaderboard.includes('href="https://vk.com/id2"'));
-assert(!leaderboard.includes('href="https://vk.com/id3"'));
-assert(!leaderboard.includes('sun9-2.userapi.com'));
+assert(leaderboard.includes('href="https://vk.com/id1"'));
+assert(leaderboard.includes('href="https://vk.com/id2"'));
+assert(leaderboard.includes('href="https://vk.com/id3"'));
+assert(leaderboard.includes('src="https://sun9-2.userapi.com/a.jpg?x=1&amp;y=2"'));
 assert(!leaderboard.includes('evil.test'));
-assert(leaderboard.includes('data-item="player:22222222222222222222222222222222"'));
+assert(leaderboard.includes('data-item="vk:2"'));
 assert(leaderboard.includes('Старый канал'));
 assert(!vm.runInContext('rankCard({id:"demo:123",name:"Демо",place:1,subs:0,vk_profile:{id:"123",first_name:"A",last_name:"B"}})',context).includes('href='));
-assert(!vm.runInContext('rankCard({id:"vk:123",name:"Канал",place:1,subs:150,vk_profile:{id:"123",first_name:"A",last_name:"B"}})',context).includes('href='));
 state.player.vk_profile=state.ranking[0].vk_profile;
 state.player.week_views=85;
 state.week_place=1;state.week_end=state.now+50000;
 state.weekly=[{...state.ranking[0],views:85}];
 vm.runInContext('tab="rank";rankMode="subs";render()',context);
 assert(document.getElementById('main').innerHTML.includes('data-action="battle_invite"'));
-state.battles=[{id:'onebattle',opponent:'Другой канал',opponent_id:'player:22222222222222222222222222222222',status:'active',mine:23,theirs:12,my_entry:true,their_entry:true,started:state.now-600,ends:state.now+85800},{id:'finished',opponent:'Старый канал',status:'finished',mine:100,theirs:50,my_entry:true,their_entry:true,reward:500,claimed:false,ends:state.now-10}];
+state.battles=[{id:'onebattle',opponent:'Другой канал',opponent_id:'vk:2',status:'active',mine:23,theirs:12,my_entry:true,their_entry:true,started:state.now-600,ends:state.now+85800},{id:'finished',opponent:'Старый канал',status:'finished',mine:100,theirs:50,my_entry:true,their_entry:true,reward:500,claimed:false,ends:state.now-10}];
 state.publish_wait=20;
 vm.runInContext('tab="rank";rankMode="subs";render()',context);
 assert(!document.getElementById('main').innerHTML.includes('data-action="battle_invite"'));
@@ -193,7 +190,7 @@ assert(rank8.includes('aria-label="Лидеры рейтинга"'));
 assert(rank8.includes('podium-first'));
 assert(rank8.includes('podium-second'));
 assert(rank8.includes('podium-third'));
-assert(!rank8.includes('href="https://vk.com/id1"'));
+assert(rank8.includes('href="https://vk.com/id1"'));
 assert(!rank8.includes('evil.test'));
 assert(!rank8.includes('🥇'));
 vm.runInContext('rankMode="week";leagueTableOpen=true;render()',context);
@@ -242,7 +239,7 @@ vm.runInContext('closeModal();tab="home";render()',context);
 assert(document.getElementById('main').innerHTML.includes('Сезон: Игры'));
 vm.runInContext('tab="rank";rankMode="season";render()',context);
 assert(document.getElementById('main').innerHTML.includes('data-action="season_claim"'));
-assert(!document.getElementById('main').innerHTML.includes('href="https://vk.com/id1"'));
+assert(document.getElementById('main').innerHTML.includes('href="https://vk.com/id1"'));
 assert(document.getElementById('main').innerHTML.includes('очков'));
 vm.runInContext('tab="video";render()',context);
 assert(document.getElementById('main').innerHTML.includes('выпуск 2'));
@@ -431,7 +428,7 @@ console.log('Version 14 promotions, gifts and news render tests passed.');
  await vm.runInContext('showAdmin()',context);
  assert.strictEqual(requests.length,2);
  console.log('Version 15 keyless VK admin render and request tests passed.');
- state.version=17;state.support={enabled:true,contact:'',privacy:'',rules:'',tickets:[{id:1,category:'technical',body:'<script> & текст',target:'',status:'answered',reply:'Ответ <b>',created:state.now}]};
+ state.version=16;state.support={enabled:true,contact:'',privacy:'',rules:'',tickets:[{id:1,category:'technical',body:'<script> & текст',target:'',status:'answered',reply:'Ответ <b>',created:state.now}]};
  vm.runInContext('tab="profile";render();showSupport()',context);
  assert(document.getElementById('main').innerHTML.includes('Помощь и данные'));
  assert(document.getElementById('modal-body').innerHTML.includes('&lt;script&gt; &amp; текст'));
@@ -452,6 +449,6 @@ console.log('Version 14 promotions, gifts and news render tests passed.');
  context.fetch=async()=>({ok:true,json:async()=>state});
  vm.runInContext('closeModal()',context);await vm.runInContext('api("state")',context);
  assert.strictEqual(vm.runInContext('blockedSupport',context),null);
- console.log('Version 17 support, privacy, offline recovery and appeal render tests passed.');
+ console.log('Version 16 support, offline recovery and appeal render tests passed.');
 
 })().catch(err=>{console.error(err);process.exitCode=1});

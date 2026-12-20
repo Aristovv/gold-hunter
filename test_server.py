@@ -38,7 +38,7 @@ class GameTest(unittest.TestCase):
     def test_v16_support_privacy_replay_and_limits(self):
         other="vk:101"
         s.save_player(self.db,other,s.new_player(other,self.now))
-        req=dict(category="report",body="Проверка жалобы",target=s.player_handle(self.db,other),request_id="00000000-0000-4000-8000-000000000001")
+        req=dict(category="report",body="Проверка жалобы",target=other,request_id="00000000-0000-4000-8000-000000000001")
         self.act("support_submit",**req)
         self.act("support_submit",**req)
         self.assertEqual(len(s.public_support(self.db,self.uid)["tickets"]),1)
@@ -46,7 +46,7 @@ class GameTest(unittest.TestCase):
         self.assertFalse(s.public_support(self.db,"demo:abc")["enabled"])
         with self.assertRaises(s.GameError):s.support_submit(self.db,"demo:abc",req,self.now)
         with self.assertRaises(s.GameError):self.act("support_submit",**dict(req,body="Изменённый текст"))
-        with self.assertRaises(s.GameError):self.act("support_submit",**dict(req,target=s.player_handle(self.db,self.uid),request_id="00000000-0000-4000-8000-000000000002"))
+        with self.assertRaises(s.GameError):self.act("support_submit",**dict(req,target=self.uid,request_id="00000000-0000-4000-8000-000000000002"))
         for j in (2,3):
             self.act("support_submit",**dict(req,request_id="00000000-0000-4000-8000-00000000000"+str(j)))
         with self.assertRaises(s.GameError):self.act("support_submit",**dict(req,request_id="00000000-0000-4000-8000-000000000004"))
@@ -66,10 +66,10 @@ class GameTest(unittest.TestCase):
         q["week_views"]=200
         s.save_player(self.db,other,q)
         state=s.public_state(self.db,self.uid,self.p,self.now)
-        self.assertTrue(any(x["id"]==s.player_handle(self.db,other) for x in state["ranking"]))
+        self.assertTrue(any(x["id"]==other for x in state["ranking"]))
         self.db.execute("INSERT INTO admin_bans(uid,reason,created) VALUES(?,?,?)",(other,"test",self.now))
         state=s.public_state(self.db,self.uid,self.p,self.now)
-        self.assertFalse(any(x["id"]==s.player_handle(self.db,other) for x in state["ranking"]))
+        self.assertFalse(any(x["id"]==other for x in state["ranking"]))
         self.assertEqual(state["place"],1)
 
     def test_v12_title_cover_validation_and_legacy_clients(self):
@@ -326,7 +326,7 @@ class GameTest(unittest.TestCase):
         s.refresh(self.p,self.now+2)
         self.assertTrue(self.p["notices"][0]["read"])
         state=s.public_state(self.db,self.uid,self.p,self.now)
-        self.assertEqual(state["version"],17)
+        self.assertEqual(state["version"],16)
         self.assertEqual(sum(a["earned"] for a in state["plaques"]),2)
 
     def test_v9_view_alerts_and_stable_comments(self):
@@ -429,7 +429,7 @@ class GameTest(unittest.TestCase):
         other["subs"]=100
         s.save_player(self.db,"vk:200",other)
         s.save_player(self.db,self.uid,self.p)
-        self.act("invite",target=s.player_handle(self.db,"vk:200"))
+        self.act("invite",target="vk:200")
         self.assertEqual(self.p["boost"],0)
         invitation=self.db.execute("SELECT id FROM collabs").fetchone()[0]
         with self.assertRaises(s.GameError):self.act("accept",item=invitation)
@@ -459,12 +459,10 @@ class GameTest(unittest.TestCase):
         other=s.new_player("vk:200",self.now)
         s.save_player(self.db,"vk:200",other)
         state=s.public_state(self.db,"vk:200",other,self.now)
-        row=next(x for x in state["ranking"] if x["id"]==s.player_handle(self.db,self.uid))
-        self.assertNotIn("vk_profile",row)
+        row=next(x for x in state["ranking"] if x["id"]==self.uid)
+        self.assertEqual(row["vk_profile"]["last_name"],"Иванов")
         self.assertEqual(row["name"],"Мой канал")
-        self.assertNotIn("vk_profile",next(x for x in state["ranking"] if x["mine"]))
-        own=s.public_state(self.db,self.uid,self.p,self.now)
-        self.assertEqual(own["player"]["vk_profile"]["last_name"],"Иванов")
+        self.assertIsNone(next(x for x in state["ranking"] if x["id"]=="vk:200")["vk_profile"])
         s.sync_vk_profile(self.uid,self.p,dict(id=200,first_name="Подмена",last_name="Имени",photo_200=photo))
         self.assertEqual(self.p["vk_profile"]["first_name"],"Иван")
         s.sync_vk_profile(self.uid,self.p,None)
@@ -472,49 +470,6 @@ class GameTest(unittest.TestCase):
         s.sync_vk_profile(self.uid,self.p,dict(id=100,first_name="Новое",last_name="Имя",photo_100=photo))
         self.assertEqual(self.p["vk_profile"]["first_name"],"Новое")
         self.assertEqual(self.p["vk_profile"]["photo_200"],photo)
-
-    def test_v17_public_handles_privacy_and_social_actions(self):
-        other="vk:982716541"
-        q=s.new_player(other,self.now)
-        q.update(name="Канал Соперника",subs=120,week_views=80,cash=835)
-        self.p["subs"]=150
-        self.p["week_views"]=60
-        self.p.update(week_league=s.league_for(150)["id"],week_subs=150)
-        s.sync_vk_profile(other,q,dict(id=other[3:],first_name="СекретноеИмя",last_name="СекретнаяФамилия",photo_200="https://sun9-12.userapi.com/priv-photo.jpg"))
-        s.refresh(q,self.now)
-        s.save_player(self.db,other,q)
-        s.refresh(self.p,self.now)
-        s.save_player(self.db,self.uid,self.p)
-        s.season_score(self.db,other,q,s.season_genre(s.season_id(self.now)),self.now)
-        s.season_score(self.db,self.uid,self.p,s.season_genre(s.season_id(self.now)),self.now)
-        handle=s.player_handle(self.db,other)
-        self.assertRegex(handle,r"^player:[a-f0-9]{32}$")
-        self.assertNotEqual(handle,s.player_handle(self.db,self.uid))
-        state=s.public_state(self.db,self.uid,self.p,self.now)
-        for rows in (state["ranking"],state["weekly"],state["season"]["leaders"]):
-            self.assertTrue(any(x["id"]==handle for x in rows))
-            self.assertTrue(all("vk_profile" not in x for x in rows))
-        encoded=json.dumps(state,ensure_ascii=False)
-        for value in (other,other[3:],"СекретноеИмя","СекретнаяФамилия","priv-photo.jpg"):
-            self.assertNotIn(value,encoded)
-        # Raw VK IDs and handles from different scopes are not accepted.
-        demo="demo:private-test"
-        s.save_player(self.db,demo,s.new_player(demo,self.now))
-        for bad in (other,s.player_handle(self.db,demo),"player:"+"f"*32,s.player_handle(self.db,self.uid)):
-            for cmd in ("invite","battle_invite"):
-                with self.assertRaises(s.GameError):self.act(cmd,target=bad)
-            with self.assertRaises(s.GameError):self.act("support_submit",category="report",target=bad,body="Тест жалобы",request_id="00000000-0000-4000-8000-000000000001")
-        self.act("invite",target=handle)
-        self.act("battle_invite",target=handle)
-        self.act("support_submit",category="report",target=handle,body="Тест жалобы",request_id="00000000-0000-4000-8000-000000000001")
-        self.assertEqual(s.public_battles(self.db,self.uid,self.now)[0]["opponent_id"],handle)
-        self.assertEqual(s.public_support(self.db,self.uid)["tickets"][0]["target"],handle)
-        self.assertEqual(s.admin_support(self.db)["tickets"][0]["target"],other)
-        q["name"]="Обновлённый канал"
-        s.save_player(self.db,other,q)
-        self.assertEqual(s.player_handle(self.db,other),handle)
-        self.assertEqual(s.load_player(self.db,other,self.now)["cash"],835)
-        self.assertEqual(s.public_state(self.db,other,q,self.now)["player"]["vk_profile"]["first_name"],"СекретноеИмя")
 
     def test_vk_profile_rejects_untrusted_urls_and_demo(self):
         for url in ("javascript:alert(1)","http://userapi.com/a","https://userapi.com.evil.test/a","https://userapi.com@evil.test/a","https://evil.test@userapi.com/a","https://userapi.com:9090/a","https://userapi.com/\\evil.test","https://userapi.com/a\n"):
@@ -661,11 +616,11 @@ class GameTest(unittest.TestCase):
         s.refresh(other,self.now)
         s.save_player(self.db,self.uid,self.p)
         s.save_player(self.db,"vk:200",other)
-        self.act("battle_invite",target=s.player_handle(self.db,"vk:200"))
+        self.act("battle_invite",target="vk:200")
         battle=self.db.execute("SELECT id FROM battles").fetchone()[0]
         self.assertEqual(s.public_battles(self.db,"vk:200",self.now)[0]["incoming"],True)
         with self.assertRaises(s.GameError):self.act("battle_accept",item=battle)
-        with self.assertRaises(s.GameError):self.act("battle_invite",target=s.player_handle(self.db,"vk:200"))
+        with self.assertRaises(s.GameError):self.act("battle_invite",target="vk:200")
         s.action(self.db,"vk:200",other,dict(action="battle_accept",item=battle),self.now)
         self.act("publish",genre="games",format="short")
         s.action(self.db,"vk:200",other,dict(action="publish",genre="tech",format="video"),self.now)
@@ -697,11 +652,11 @@ class GameTest(unittest.TestCase):
         s.save_player(self.db,self.uid,self.p)
         other["subs"]=301
         s.save_player(self.db,"vk:200",other)
-        with self.assertRaises(s.GameError):self.act("battle_invite",target=s.player_handle(self.db,"vk:200"))
+        with self.assertRaises(s.GameError):self.act("battle_invite",target="vk:200")
         other["subs"]=200
         s.refresh(other,self.now)
         s.save_player(self.db,"vk:200",other)
-        self.act("battle_invite",target=s.player_handle(self.db,"vk:200"))
+        self.act("battle_invite",target="vk:200")
         battle=self.db.execute("SELECT id FROM battles").fetchone()[0]
         s.action(self.db,"vk:200",other,dict(action="battle_accept",item=battle),self.now)
         self.act("publish",genre="games",format="short")
@@ -857,7 +812,7 @@ class GameTest(unittest.TestCase):
         self.assertEqual(q["week_league"],"bronze")
         state=s.public_state(self.db,uid,q,self.now+1)
         self.assertEqual(state["week_place"],1)
-        self.assertEqual([x["id"] for x in state["weekly"]],[s.player_handle(self.db,uid)])
+        self.assertEqual([x["id"] for x in state["weekly"]],[uid])
         self.assertEqual(state["tournament"]["league_subs"],990)
         s.refresh(q,week+604800)
         self.assertEqual(q["week_league"],"silver")
@@ -922,7 +877,7 @@ class GameTest(unittest.TestCase):
         s.refresh(other,self.now)
         s.save_player(self.db,self.uid,self.p)
         s.save_player(self.db,"vk:200",other)
-        self.act("battle_invite",target=s.player_handle(self.db,"vk:200"))
+        self.act("battle_invite",target="vk:200")
         b=s.public_battles(self.db,self.uid,self.now)[0]
         self.assertEqual((b["prize_win"],b["prize_draw"],b["prize_loss"],b["prize_subs"]),(4500,1800,900,15000))
         self.p["subs"]=100000
@@ -959,11 +914,8 @@ class GameTest(unittest.TestCase):
                 db.execute("CREATE TABLE battles(id TEXT PRIMARY KEY,sender TEXT NOT NULL,receiver TEXT NOT NULL,created REAL NOT NULL,status TEXT NOT NULL,started REAL,ends REAL)")
                 db.execute("INSERT INTO battles VALUES(?,?,?,?,?,?,?)",("v6","vk:600","vk:601",self.now,"pending",None,None))
             s.init_db()
-            with s.connect() as db:old_handle=s.player_handle(db,"vk:600")
             s.init_db()
             with s.connect() as db:
-                self.assertRegex(old_handle,r"^player:[a-f0-9]{32}$")
-                self.assertEqual(s.player_handle(db,"vk:600"),old_handle)
                 r=s.load_player(db,"vk:600",self.now)
                 self.assertEqual((r["week_league"],r["week_subs"],r["cash"],r["week_views"]),("gold",12500,123456,7654))
                 self.assertEqual(tuple(db.execute("SELECT league,reward,claimed FROM tournament_results").fetchone()),("legacy",1500,0))

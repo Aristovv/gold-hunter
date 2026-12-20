@@ -885,10 +885,10 @@ function showSupport(refresh=false){
  $('modal-body').innerHTML='<div class="split"><h2 id="modal-title">Помощь</h2><button class="close" data-action="close" aria-label="Закрыть">✕</button></div>'+
  '<div class="card"><h3>Как играть</h3><p class="subtext">Снимай ролики, копи подписчиков и улучшай оборудование. Просмотры приходят постепенно, даже когда ты выходишь из игры. Игровые рубли и предметы виртуальные: вывести их нельзя.</p></div>'+
  (s.enabled?'<div class="card support-form"><h3>Написать разработчикам</h3><label>Тема<select id="support-topic">'+Object.entries(supportTopics).map(([v,n])=>'<option value="'+v+'" '+(supportDraft.category===v?'selected':'')+'>'+n+'</option>').join('')+'</select></label>'+
- (supportDraft.target&&supportDraft.category==='report'?'<div class="tiny">Игрок: '+esc([...(data?.ranking||[]),...(data?.weekly||[]),...(data?.season?.leaders||[])].find(r=>r.id===supportDraft.target)?.name||'Участник рейтинга')+' <button class="link-btn" data-action="support_clear_target">Убрать</button></div>':'')+
+ (supportDraft.target&&supportDraft.category==='report'?'<div class="tiny">Игрок: '+esc(supportDraft.target)+' <button class="link-btn" data-action="support_clear_target">Убрать</button></div>':'')+
  '<label>Сообщение<textarea id="support-body" rows="4" maxlength="500" placeholder="Что произошло?">'+esc(supportDraft.body)+'</textarea></label><p class="tiny">Не отправляй пароли, данные карты или секретные коды. До 3 обращений за сутки.</p><button class="primary" data-action="support_submit">Отправить</button></div>':'')+
  (tickets.length?'<div class="card"><h3>Мои обращения</h3>'+tickets.map(t=>'<article class="support-ticket"><div class="split"><b>#'+number(t.id)+' · '+esc(supportTopics[t.category]||'Вопрос')+'</b><small class="tiny">'+(t.status==='answered'?'Есть ответ':'Ожидает ответа')+'</small></div><p>'+esc(t.body)+'</p>'+(t.reply?'<div class="support-answer"><b>Разработчик</b><p>'+esc(t.reply)+'</p></div>':'')+'<small class="tiny">'+esc(campaignTime(t.created))+'</small></article>').join('')+'</div>':'')+
- '<div class="card"><h3>О данных</h3><p class="subtext">Для сохранения прогресса игра использует ID ВКонтакте. Другие игроки видят название канала и игровые результаты. Имя, фамилия, аватар и ссылка на профиль ВК скрыты от участников рейтинга. В личном профиле доступны твои данные ВК. Не указывай личные данные в названии канала. В игре также хранятся прогресс, история покупок и обращения. Вопросы об исправлении или удалении данных можно отправить в поддержку.</p>'+supportLinks()+'</div><p class="tiny support-version">Блогер: путь к славе · V'+number(data?.version||17)+'</p>';
+ '<div class="card"><h3>О данных</h3><p class="subtext">Для сохранения прогресса игра использует ID ВКонтакте. Имя, фамилия и аватар могут отображаться в рейтинге со ссылкой на профиль. В игре также хранятся прогресс, история покупок и обращения. Вопросы об исправлении или удалении данных можно отправить в поддержку.</p>'+supportLinks()+'</div><p class="tiny support-version">Блогер: путь к славе · V'+number(data?.version||16)+'</p>';
  if(refresh)$('modal-body').scrollTop=scroll;
 }
 function adminSupportPanel(d){
@@ -981,27 +981,35 @@ function podium(rows,weekly){
  if(!leaders.length)return '';
  const cells=[2,1,3].map(pos=>{
  const r=leaders.find(r=>r.place===pos);if(!r)return '<div aria-hidden="true"></div>';
- const label=String(r.name||'Мой канал');
- const face='<span class="avatar" aria-hidden="true">'+esc(label.slice(0,1).toUpperCase())+'</span>';
+ const match=/^vk:([1-9][0-9]{0,18})$/.exec(r.id);
+ const info=(r.mine&&profile&&match&&String(profile.id)===match[1]?profile:r.vk_profile);
+ const named=!!(match&&info&&String(info.id)===match[1]&&typeof info.first_name==='string'&&typeof info.last_name==='string'&&info.first_name.trim()&&info.last_name.trim());
+ const label=named?info.first_name+' '+info.last_name:r.name;
+ const photo=named?(rankAvatarURL(info.photo_200)||rankAvatarURL(info.photo_100)):'';
+ const face='<span class="avatar" aria-hidden="true">'+esc(label.slice(0,1).toUpperCase())+(photo&&!failedRankPhotos.has(photo)?'<img class="rank-photo" src="'+esc(photo)+'" alt="" referrerpolicy="no-referrer" decoding="async">':'')+'</span>';
  const name='<span class="podium-name">'+esc(label)+(r.mine?' (ты)':'')+'</span>';
- const link='<div class="podium-identity">'+face+name+'</div>';
+ const link=match?'<a href="https://vk.com/id'+match[1]+'" target="_blank" rel="noopener noreferrer" aria-label="Открыть профиль ВК: '+esc(label)+'">'+face+name+'</a>':'<div class="podium-identity">'+face+name+'</div>';
  return '<div class="podium-player podium-'+({1:'first',2:'second',3:'third'}[pos])+'" style="--podium-color:'+placeColors[pos]+'">'+link+'<div class="podium-score">'+compact(weekly?r.views:r.subs)+'</div><div class="podium-pedestal">'+placeMark(pos)+'</div></div>';
  }).join('');
  return '<section class="podium" aria-label="Лидеры рейтинга">'+cells+'</section>';
 }
 function rankCard(r,weekly=false){
- // Use game handles and channel names only, even when a cached response
- // from an older server contains VK profile data.
- const fullName=String(r.name||'Мой канал');
- const validHandle=/^player:[a-f0-9]{32}$/.test(r.id);
- const avatar='<div class="avatar" aria-hidden="true">'+esc(fullName.slice(0,1).toUpperCase())+'</div>';
- const title=esc(fullName)+vipBadge(r.vip)+(r.mine?' (ты)':'');
- const identity=avatar+'<div class="grow"><h3 class="rank-name">'+title+'</h3><div class="subtext rank-channel">'+(r.mine?'Твой канал':'Блогер')+'</div></div>';
- const link='<div class="rank-identity">'+identity+'</div>';
- const invite=validHandle&&!weekly&&!r.mine&&r.subs>=100&&p().subs>=100;
+ const match=/^vk:([1-9][0-9]{0,18})$/.exec(r.id);
+ const pending=r.mine&&profile&&match&&String(profile.id)===match[1]?profile:null;
+ const vkInfo=pending||r.vk_profile;
+ const hasName=!!(match&&vkInfo&&String(vkInfo.id)===match[1]&&typeof vkInfo.first_name==='string'&&typeof vkInfo.last_name==='string'&&vkInfo.first_name.trim()&&vkInfo.last_name.trim());
+ const fullName=hasName?(vkInfo.first_name+' '+vkInfo.last_name):r.name;
+ const photo=hasName?(rankAvatarURL(vkInfo.photo_200)||rankAvatarURL(vkInfo.photo_100)):'';
+ const href=match?'https://vk.com/id'+match[1]:'';
+ const avatar='<div class="avatar" aria-hidden="true">'+esc(fullName.slice(0,1).toUpperCase())+(photo&&!failedRankPhotos.has(photo)?'<img class="rank-photo" src="'+esc(photo)+'" alt="" referrerpolicy="no-referrer" loading="lazy" decoding="async">':'')+'</div>';
+ const title=esc(fullName)+vipBadge(r.vip)+(r.mine?' (ты)':'')+(href?'<span class="rank-external" aria-hidden="true">↗</span>':'');
+ const subtitle=hasName?esc(r.name):href?'ВК · имя ещё не загружено':r.mine?'Твой канал':'Блогер';
+ const identity=avatar+'<div class="grow"><h3 class="rank-name">'+title+'</h3><div class="subtext rank-channel">'+subtitle+'</div></div>';
+ const link=href?'<a class="rank-identity" href="'+href+'" target="_blank" rel="noopener noreferrer" aria-label="Открыть профиль ВК: '+esc(fullName)+'">'+identity+'</a>':'<div class="rank-identity">'+identity+'</div>';
+ const invite=!weekly&&!r.mine&&r.subs>=100&&p().subs>=100;
  const battle=invite&&!(data.battles||[]).some(b=>b.status==='active'||b.status==='pending')&&Math.max(r.subs,p().subs)<=3*Math.min(r.subs,p().subs);
  const actions=invite?'<div class="rank-actions"><button class="secondary" aria-label="Пригласить на коллаборацию" data-action="invite" data-item="'+esc(r.id)+'">🤝 Коллаборация</button>'+(battle?'<button class="secondary" aria-label="Вызвать на батл" data-action="battle_invite" data-item="'+esc(r.id)+'">⚔ Батл · '+money(leagueForSubs(Math.min(r.subs,p().subs))?.battle??500)+'</button>':'')+'</div>':'';
- return '<div class="card rowcard rank-row '+(r.mine?'mine':'')+'"><div class="rank-num">'+(r.place<=3?placeMark(r.place):number(r.place))+'</div>'+link+'<div class="rank-followers">'+compact(weekly?r.views:r.subs)+'<small>'+(rankMode==='season'?'очков':weekly?'просмотров':'подписчиков')+'</small></div>'+actions+(data.support?.enabled&&validHandle&&!r.mine?'<button class="rank-report" data-action="support_report" data-item="'+esc(r.id)+'">Пожаловаться</button>':'')+'</div>';
+ return '<div class="card rowcard rank-row '+(r.mine?'mine':'')+'"><div class="rank-num">'+(r.place<=3?placeMark(r.place):number(r.place))+'</div>'+link+'<div class="rank-followers">'+compact(weekly?r.views:r.subs)+'<small>'+(rankMode==='season'?'очков':weekly?'просмотров':'подписчиков')+'</small></div>'+actions+(data.support?.enabled&&match&&!r.mine?'<button class="rank-report" data-action="support_report" data-item="'+esc(r.id)+'">Пожаловаться</button>':'')+'</div>';
 
 }
 document.addEventListener('error',e=>{if(e.target.classList?.contains('rank-photo')){failedRankPhotos.add(e.target.getAttribute('src'));e.target.hidden=true}},true);
@@ -1032,7 +1040,7 @@ function ranking(){
  const list=rows.map(r=>rankCard(r,weekly)).join('');
  return headerTitle('Топ блогеров','Соревнуйся с другими авторами.')+controls+(weekly?tournamentPanel():'')+period+podium(rows,weekly)+(rows.length?titleRow('Все участники'):'')+(weekly?'<p class="subtext">Рейтинг участников твоей лиги. Учитываются новые ролики, включая продвижение и офлайн-охват до конца недели. Сброс в понедельник 00:00 UTC.</p>':'')+list+(!list?'<div class="card empty">Рейтинг лиги пока пуст. Опубликуй первый ролик этой недели.</div>':'')+(weekly?tournamentResults():'')+(!weekly?titleRow('Батлы и коллаборации')+boostStrip()+invites+battles+(!battles?'<div class="card"><h3>⚔ Вызови соперника</h3><p class="subtext">Батлы от 100 подписчиков, против каналов похожего размера. Первый ролик каждого участника, 24 часа. Приз зависит от размера меньшего канала и фиксируется при вызове. Оба должны опубликовать видео.</p></div>':''):'')+'<p class="subtext">Рейтинг обновляется при активности игроков.</p>';
 }
-function profilePage(){const s=stage();return headerTitle('Профиль','Твой канал и карьерные достижения.')+hero()+campaignEntry()+supportEntry()+(data.admin?'<div class="card"><button class="secondary admin-wide" data-action="admin_open">Панель администратора</button></div>':'')+'<div class="card"><h3>Название канала</h3><p class="tiny">Название видно другим игрокам. Не указывай в нём личные данные.</p><div class="profile-form" style="margin-top:11px"><input maxlength="24" id="channel-name" aria-label="Название канала" value="'+esc(draftName??p().name)+'"><button class="secondary" data-action="rename">Сохранить</button></div>'+'</div>'+soundPanel()+reputationCard()+plaquesPanel()+specialtiesPage()+medalCard()+leagueInfo()+'<div class="grid2"><div class="card"><div class="subtext">Доход канала</div><h2 class="total-gain">'+money(p().revenue)+'</h2></div><div class="card"><div class="subtext">Комментариев</div><h2>'+number(p().comments)+'</h2></div><div class="card"><div class="subtext">Событий завершено</div><h2>'+number(p().events_done||0)+'</h2></div><div class="card"><div class="subtext">Оборудование</div><h2>'+(p().gear+1)+'/'+data.gear.length+'</h2></div><div class="card"><div class="subtext">Батлов сыграно</div><h2>'+number(p().battles_played||0)+'</h2></div><div class="card"><div class="subtext">Побед в батлах</div><h2 class="total-gain">'+number(p().battle_wins||0)+'</h2></div><div class="card"><div class="subtext">Сотрудников</div><h2>'+number((p().team||[]).length)+'/'+(data.team||[]).length+'</h2></div><div class="card"><div class="subtext">Персональных контрактов</div><h2>'+number(p().brands_done||0)+'</h2></div><div class="card"><div class="subtext">Недельных целей</div><h2>'+number(p().weekly_goals_done||0)+'</h2></div></div>'+titleRow('Карьера')+'<div class="card">'+data.stages.map((a,i)=>'<div class="stage '+(i<s.i?'done':i===s.i?'current':'')+'"><span class="circle">'+(i<s.i?'✓':i+1)+'</span><span>'+esc(a[1])+'</span><span class="subtext">'+number(a[0])+'</span></div>').join('')+'</div>'}
+function profilePage(){const s=stage();return headerTitle('Профиль','Твой канал и карьерные достижения.')+hero()+campaignEntry()+supportEntry()+(data.admin?'<div class="card"><button class="secondary admin-wide" data-action="admin_open">Панель администратора</button></div>':'')+'<div class="card"><h3>Название канала</h3><div class="profile-form" style="margin-top:11px"><input maxlength="24" id="channel-name" aria-label="Название канала" value="'+esc(draftName??p().name)+'"><button class="secondary" data-action="rename">Сохранить</button></div>'+'</div>'+soundPanel()+reputationCard()+plaquesPanel()+specialtiesPage()+medalCard()+leagueInfo()+'<div class="grid2"><div class="card"><div class="subtext">Доход канала</div><h2 class="total-gain">'+money(p().revenue)+'</h2></div><div class="card"><div class="subtext">Комментариев</div><h2>'+number(p().comments)+'</h2></div><div class="card"><div class="subtext">Событий завершено</div><h2>'+number(p().events_done||0)+'</h2></div><div class="card"><div class="subtext">Оборудование</div><h2>'+(p().gear+1)+'/'+data.gear.length+'</h2></div><div class="card"><div class="subtext">Батлов сыграно</div><h2>'+number(p().battles_played||0)+'</h2></div><div class="card"><div class="subtext">Побед в батлах</div><h2 class="total-gain">'+number(p().battle_wins||0)+'</h2></div><div class="card"><div class="subtext">Сотрудников</div><h2>'+number((p().team||[]).length)+'/'+(data.team||[]).length+'</h2></div><div class="card"><div class="subtext">Персональных контрактов</div><h2>'+number(p().brands_done||0)+'</h2></div><div class="card"><div class="subtext">Недельных целей</div><h2>'+number(p().weekly_goals_done||0)+'</h2></div></div>'+titleRow('Карьера')+'<div class="card">'+data.stages.map((a,i)=>'<div class="stage '+(i<s.i?'done':i===s.i?'current':'')+'"><span class="circle">'+(i<s.i?'✓':i+1)+'</span><span>'+esc(a[1])+'</span><span class="subtext">'+number(a[0])+'</span></div>').join('')+'</div>'}
 function render(){
  if(!data)return;
  const name=document.activeElement?.id==='channel-name';if(name&&tab==='profile')return;
