@@ -3,6 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="referrer" content="no-referrer">
 <meta name="theme-color" content="#0d1928">
 <title>Блогер: путь к славе</title>
 <style>
@@ -363,12 +364,15 @@ header .brand-icon{background-image:url(data:image/webp;base64,UklGRjYJAABXRUJQV
 @media(max-width:350px){.donate-item{flex-wrap:wrap}.donate-price{margin-left:63px}.shop-switch button{font-size:10px}}
 
 .campaign-banner{display:flex;align-items:center;text-align:left;gap:12px;padding:14px;width:100%;margin:0 0 12px;border:1px solid #5ccdc94d;border-radius:17px;background:linear-gradient(120deg,#1d383d,#202d3f);color:var(--ink)}.campaign-banner strong,.campaign-banner span,.campaign-banner small{display:block}.campaign-banner span{font-size:12px;color:#b9d1d2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}.campaign-banner .grow{min-width:0}.campaign-banner small,.campaign-reward{color:#86e5bf}.campaign-arrow{font-size:24px;color:var(--accent)}.campaign-symbol{width:42px;height:42px;display:grid;place-items:center;flex:none;border-radius:13px;background:#67d3c51a;font-size:23px}.campaign-entry,.campaign-gift-top{display:flex;align-items:center;gap:10px}.campaign-entry .secondary{flex:none;padding:9px;font-size:12px}.campaign-entry h3{font-size:14px}.campaign-heading{margin:16px 0 9px}.campaign-news p,.campaign-confirm-text,.campaign-gift .subtext{white-space:pre-wrap;overflow-wrap:anywhere}.campaign-news p{margin:8px 0}.campaign-gift .campaign-reward{display:block;margin:10px 0 1px;font-size:18px}.campaign-gift .primary,.campaign-admin-form .primary{width:100%;margin-top:10px}.campaign-code-card .profile-form{margin-top:10px}.campaign-code-card .tiny{margin:8px 0 0}.campaign-code-card input{text-transform:uppercase;min-width:0}.admin-sections,.campaign-kind{display:flex;gap:4px;padding:4px;background:var(--sub);border:1px solid var(--line);border-radius:12px;margin:9px 0 12px}.admin-sections button,.campaign-kind button{flex:1;background:transparent;color:var(--muted);padding:10px 5px;border-radius:9px;font-size:12px;line-height:1.2}.admin-sections button.active,.campaign-kind button.active{background:#30605e;color:#eefffc}.campaign-admin-form{display:flex;flex-direction:column;gap:10px}.campaign-admin-form .campaign-kind{margin:2px 0}.campaign-field{display:flex;flex-direction:column;gap:5px;color:var(--muted);font-size:12px;min-width:0}.campaign-field input,.campaign-field textarea,.campaign-field select{width:100%;min-width:0;color:var(--ink);background:var(--sub);border:1px solid var(--line);border-radius:10px;font:inherit;font-size:15px;padding:10px}.campaign-field textarea{resize:vertical;min-height:75px}.campaign-check{display:flex;align-items:center;gap:9px;font-size:13px}.campaign-check input{width:19px;height:19px;accent-color:#69d7c7}.campaign-scale-note{margin:-5px 0 0}.campaign-admin-row{padding:13px 0;border-bottom:1px solid var(--line);overflow-wrap:anywhere}.campaign-admin-row:last-child{border-bottom:0}.campaign-admin-row h3{margin:7px 0}.campaign-admin-row p{margin:6px 0}.campaign-tag{display:inline-block;background:#294b4d;color:#a6e8df;border-radius:8px;font-size:11px;padding:4px 8px}.campaign-code{display:inline-block;padding:5px 8px;margin-bottom:6px;border-radius:7px;background:#25343e;color:#caf1eb;font-size:14px}.campaign-confirm-text{line-height:1.65}
+
+#connection{display:flex;align-items:center;gap:8px;justify-content:space-between;margin:0 0 10px;padding:10px 12px;border:1px solid #d5a77966;border-radius:12px;background:#3a3125;color:#ffdfb8;font-size:12px}#connection.hide{display:none}#connection button{flex:none;padding:7px 9px;font-size:12px}.support-entry{display:flex;align-items:center;gap:10px}.support-entry .secondary{flex:none;padding:9px;font-size:12px}.support-entry h3{font-size:14px}.support-form{display:flex;flex-direction:column;gap:10px}.support-form label{display:flex;flex-direction:column;gap:6px;color:var(--muted);font-size:12px}.support-form textarea,.support-form select{width:100%;min-width:0;color:var(--ink);background:var(--sub);border:1px solid var(--line);border-radius:11px;font:inherit;font-size:15px;padding:10px}.support-form textarea{resize:vertical;min-height:84px}.support-form .primary{width:100%;padding:12px}.support-ticket{padding:12px 0;border-bottom:1px solid var(--line)}.support-ticket:last-child{border-bottom:0}.support-ticket p,.support-answer p,.support-full-text{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0}.support-answer{padding:10px;border-radius:10px;background:#24453f;color:#caeee3;margin:10px 0}.support-link{display:block;color:var(--accent);margin-top:9px;font-size:13px}.support-version{text-align:center;margin-top:12px}.rank-report{grid-column:2/-1;justify-self:end;display:block;margin-left:auto;padding:3px 0;font-size:10px;color:var(--muted);background:transparent}.support-purchase-link{width:100%;text-align:center;margin:10px 0}
 </style>
 </head>
 <body>
 <div class="shell">
 <header><div class="brand"><div class="brand-icon" aria-hidden="true"></div><div><div class="eyebrow">Путь к славе</div><b>БЛОГЕР</b></div></div><div class="header-right"><div id="notifications"></div><div class="cash" id="balance"><small>БАЛАНС</small>— ₽</div></div></header>
 <div id="demo" class="notice hide">Тестовый режим — отдельный прогресс вне ВКонтакте.</div>
+<div id="connection" class="hide" role="status"><span id="connection-text"></span><button class="secondary" data-action="retry">Повторить</button></div>
 <main id="main"><div class="loading"><div class="spin"></div><h2>Открываем студию</h2>Загружаем твой канал…</div></main>
 </div>
 <nav class="tabs hide" id="tabs" aria-label="Навигация"></nav>
@@ -410,11 +414,16 @@ async function api(action='state',extra={}){
  try{
  const res=await fetch('/api/blogger',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action,launch,demo:demoToken,...(profile?{vk_profile:profile}:{}),...extra}),signal:controller.signal});
  const result=await res.json();
- if(!res.ok){if(res.status===403&&result.error==='Аккаунт заблокирован.'){data=null;closeModal();$('tabs').classList.add('hide');$('main').innerHTML='<div class="card empty"><h2>Аккаунт заблокирован</h2><p>Обратись к администратору игры.</p><button class="secondary" data-action="retry">Проверить доступ</button></div>';return false}throw new Error(result.error||'Ошибка сервера');}
+ if(result.blocked){connectionState();data=null;blockedSupport=result.support||null;$('tabs').classList.add('hide');if(modalMode!=='support')closeModal();$('main').innerHTML='<div class="card empty"><h2>Аккаунт заблокирован</h2><p>Ты можешь обратиться в поддержку и проверить доступ.</p><button class="primary" data-action="support_open">Написать в поддержку</button><button class="secondary" data-action="retry">Проверить доступ</button></div>';if(result.message)toast(result.message);return res.ok}
+ if(!res.ok){
+ if(res.status===409){connectionState();if(action!=='state')toast(result.error||'Действие недоступно.',true);return false}
+ if(res.status===401){connectionState();data=null;blockedSupport=null;closeModal();$('tabs').classList.add('hide');$('main').innerHTML='<div class="card empty"><h2>Открой игру заново</h2><p>Сессия ВКонтакте истекла или не подтверждена.</p><a class="support-link" href="https://vk.com/app54946097" target="_blank" rel="noopener noreferrer">Открыть игру в ВК ↗</a></div>';return false}
+ if(res.status===403&&result.error==='Аккаунт заблокирован.'){connectionState();data=null;closeModal();$('tabs').classList.add('hide');$('main').innerHTML='<div class="card empty"><h2>Аккаунт заблокирован</h2><p>Обратись к администратору игры.</p><button class="secondary" data-action="retry">Проверить доступ</button></div>';return false}throw new Error(result.error||'Ошибка сервера');}
+ connectionState();blockedSupport=null;
  if(seq>=applied){const previous=data;applied=seq;data=result;data.received=Date.now();const news=(result.notices||[]).find(n=>!n.read&&(n.kind==='viral'||n.kind==='award')&&!(previous?.notices||[]).some(old=>old.id===n.id));if(previous&&news&&!modalMode&&action==='state'&&(news.kind==='viral'||news.kind==='award'))toast(news.title);if(action!=='state'&&result.message)toast(result.message,action==='promo_redeem'&&!result.message.startsWith('Награда получена:'));if(action==='publish'){const published=result.player.posts[0];showResult(published);}if(action==='rename')draftName=null;render();}
  ok=true;
- }catch(e){if(!data){$('main').innerHTML='<div class="card empty"><div class="symbol">⚠️</div><strong>Не удалось открыть студию</strong><p>'+esc(e.message)+'</p><button class="secondary" data-action="retry">Повторить</button></div>';}else if(action!=='state')toast(e.message||'Нет соединения',true)}
- finally{clearTimeout(timeout);busy=false;busyKind='';if(data&&action!=='state'){render();if(modalOpen)drawModal();}}
+ }catch(e){if(!data){$('main').innerHTML='<div class="card empty"><div class="symbol">⚠️</div><strong>Не удалось открыть студию</strong><p>'+esc(e.message)+'</p><button class="secondary" data-action="retry">Повторить</button></div>';}else{connectionState('Связь потеряна. Показаны последние данные.');if(action!=='state')toast('Не удалось подтвердить действие. Проверь прогресс перед повтором.',true)}}
+ finally{clearTimeout(timeout);busy=false;busyKind='';if(data&&action!=='state'){render();if(modalOpen)drawModal();}else if(blockedSupport&&action!=='state'){document.querySelectorAll('#main [data-action]').forEach(x=>{x.disabled=false})}}
  return ok;
 }
 const p=()=>data.player;
@@ -766,7 +775,7 @@ function donationPanel(){
  return '<div class="card donate-hero"><div class="donate-glow"></div><span class="vip-mark">VIP</span><h2>Сделай студию своей</h2><p>Эксклюзивное оформление и игровые рубли. Покупки за голоса ВК.</p><div class="tiny">'+(d.mode==='test'?'Тестовый режим · игровой баланс не изменяется':enabled?'Оплата через ВКонтакте':'Оплата пока выключена')+'</div></div>'+
  (d.debt?'<div class="card"><strong>Остаток возврата: '+money(d.debt)+'</strong><p class="tiny">Погашается из следующих начислений игровых рублей.</p></div>':'')+
  groups.map(([title,items])=>'<h3 class="donate-section">'+title+'</h3>'+items.map(i=>'<div class="card donate-item"><div class="donate-icon">'+donateIcon(i)+'</div><div class="grow"><h3>'+esc(i.name)+'</h3><div class="subtext">'+esc(i.desc)+'</div></div><button class="secondary donate-price" data-action="donate_buy" data-item="'+esc(i.id)+'" '+(!enabled||i.owned||donateBusy?'disabled':'')+'>'+(i.owned?'Куплено':voteLabel(i.price))+'</button></div>').join('')).join('')+
- '<div class="tiny donate-foot">Косметика и VIP не увеличивают охваты. Игровые рубли нельзя обменять на реальные деньги.</div>'+
+ '<div class="tiny donate-foot">Косметика и VIP не увеличивают охваты. Игровые рубли нельзя обменять на реальные деньги.</div>'+(data.support?'<button class="link-btn support-purchase-link" data-action="support_open" data-item="payment">Вопрос по покупке?</button>':'')+
  (d.orders?.length?'<div class="card"><h3>История покупок</h3>'+d.orders.map(o=>'<div class="split admin-line"><span>'+esc(d.catalog.find(i=>i.id===o.sku)?.name||o.sku)+'<small class="subtext">'+(o.mode==='test'?'Тест · ':'')+(o.state==='refunded'?'Возврат':'Подтверждено')+'</small></span><b>'+voteLabel(o.price)+'</b></div>').join('')+'</div>':'');
 }
 async function buyDonation(sku){
@@ -809,7 +818,7 @@ function showCampaigns(refresh=false){
  if(refresh)$('modal-body').scrollTop=scroll;
 }
 function adminNav(){
- return '<div class="admin-sections"><button class="'+(adminSection==='players'?'active':'')+'" data-action="admin_section" data-item="players">Игроки и донат</button><button class="'+(adminSection==='campaigns'?'active':'')+'" data-action="admin_section" data-item="campaigns">Акции и промокоды</button></div>';
+ return '<div class="admin-sections"><button class="'+(adminSection==='players'?'active':'')+'" data-action="admin_section" data-item="players">Игроки и донат</button><button class="'+(adminSection==='campaigns'?'active':'')+'" data-action="admin_section" data-item="campaigns">Акции и промокоды</button><button class="'+(adminSection==='support'?'active':'')+'" data-action="admin_section" data-item="support">Поддержка'+(adminData?.support?.open?' · '+number(adminData.support.open):'')+'</button></div>';
 }
 function campaignAdminConfirmation(){
  const q=adminPending;
@@ -854,13 +863,50 @@ function prepareCampaign(){
 }
 
 function vkAdminMode(){return data?.admin===true&&data.admin_auth==='vk'}
+const supportTopics={technical:'Ошибка игры',payment:'Покупка',report:'Жалоба на игрока',data:'Вопрос о данных',other:'Другое'};
+let blockedSupport=null,supportDraft={category:'technical',body:'',target:''},supportSignature='',supportPending=null,adminTicket=0;
+function connectionState(message=''){
+ const e=$('connection');e.classList.toggle('hide',!message);$('connection-text').textContent=message;const retry=e.querySelector('button');if(retry)retry.disabled=false;
+}
+function supportEntry(){
+ return data.support?'<div class="card support-entry"><div class="grow"><h3>Помощь и данные</h3><span class="subtext">Вопросы об игре, покупках и правилах</span></div><button class="secondary" data-action="support_open">Открыть</button></div>':'';
+}
+function supportLinks(){
+ const s=data?.support||blockedSupport||{};
+ return [['contact','Связаться с поддержкой'],['privacy','Политика конфиденциальности'],['rules','Правила игры']].filter(([k])=>s[k]).map(([k,t])=>'<a class="support-link" href="'+esc(s[k])+'" target="_blank" rel="noopener noreferrer">'+t+' ↗</a>').join('');
+}
+function showSupport(refresh=false){
+ const s=data?.support||blockedSupport;if(!s)return;
+ const signature=JSON.stringify(s);
+ if(refresh&&(signature===supportSignature||['support-body','support-topic'].includes(document.activeElement?.id)))return;
+ const scroll=refresh?$('modal-body').scrollTop:0;
+ supportSignature=signature;modalOpen=false;setMode('support');$('modal').classList.remove('hide');
+ const tickets=s.tickets||[];
+ $('modal-body').innerHTML='<div class="split"><h2 id="modal-title">Помощь</h2><button class="close" data-action="close" aria-label="Закрыть">✕</button></div>'+
+ '<div class="card"><h3>Как играть</h3><p class="subtext">Снимай ролики, копи подписчиков и улучшай оборудование. Просмотры приходят постепенно, даже когда ты выходишь из игры. Игровые рубли и предметы виртуальные: вывести их нельзя.</p></div>'+
+ (s.enabled?'<div class="card support-form"><h3>Написать разработчикам</h3><label>Тема<select id="support-topic">'+Object.entries(supportTopics).map(([v,n])=>'<option value="'+v+'" '+(supportDraft.category===v?'selected':'')+'>'+n+'</option>').join('')+'</select></label>'+
+ (supportDraft.target&&supportDraft.category==='report'?'<div class="tiny">Игрок: '+esc(supportDraft.target)+' <button class="link-btn" data-action="support_clear_target">Убрать</button></div>':'')+
+ '<label>Сообщение<textarea id="support-body" rows="4" maxlength="500" placeholder="Что произошло?">'+esc(supportDraft.body)+'</textarea></label><p class="tiny">Не отправляй пароли, данные карты или секретные коды. До 3 обращений за сутки.</p><button class="primary" data-action="support_submit">Отправить</button></div>':'')+
+ (tickets.length?'<div class="card"><h3>Мои обращения</h3>'+tickets.map(t=>'<article class="support-ticket"><div class="split"><b>#'+number(t.id)+' · '+esc(supportTopics[t.category]||'Вопрос')+'</b><small class="tiny">'+(t.status==='answered'?'Есть ответ':'Ожидает ответа')+'</small></div><p>'+esc(t.body)+'</p>'+(t.reply?'<div class="support-answer"><b>Разработчик</b><p>'+esc(t.reply)+'</p></div>':'')+'<small class="tiny">'+esc(campaignTime(t.created))+'</small></article>').join('')+'</div>':'')+
+ '<div class="card"><h3>О данных</h3><p class="subtext">Для сохранения прогресса игра использует ID ВКонтакте. Имя, фамилия и аватар могут отображаться в рейтинге со ссылкой на профиль. В игре также хранятся прогресс, история покупок и обращения. Вопросы об исправлении или удалении данных можно отправить в поддержку.</p>'+supportLinks()+'</div><p class="tiny support-version">Блогер: путь к славе · V'+number(data?.version||16)+'</p>';
+ if(refresh)$('modal-body').scrollTop=scroll;
+}
+function adminSupportPanel(d){
+ const s=d.support||{open:0,tickets:[]},selected=s.tickets.find(t=>t.id===adminTicket);
+ const q=adminPending;
+ const confirm=q?.cmd==='admin_support_reply'?'<div class="card admin-confirm"><h3>Отправить ответ и закрыть?</h3><p class="campaign-confirm-text">'+esc(q.reason)+'</p><div class="split"><button class="secondary" data-action="admin_cancel">Отмена</button><button class="primary" data-action="admin_confirm">Подтвердить</button></div></div>':'';
+ return adminNav()+'<div class="card"><div class="split"><h3>Обращения · '+number(s.open)+' новых</h3><button class="link-btn" data-action="admin_reload">Обновить</button></div>'+
+ (s.tickets.length?s.tickets.map(t=>'<button class="admin-user '+(adminTicket===t.id?'selected':'')+'" data-action="admin_ticket" data-item="'+t.id+'"><div class="grow"><b>#'+number(t.id)+' · '+esc(supportTopics[t.category]||'Вопрос')+'</b><small>'+esc(t.uid)+' · '+esc(campaignTime(t.created))+'</small><small>'+esc(t.body.slice(0,100))+'</small></div><span class="tiny">'+(t.status==='open'?'Новое':'Закрыто')+'</span></button>').join(''):'<p class="tiny">Обращений пока нет.</p>')+'</div>'+
+ (selected?'<div class="card support-form admin-ticket-edit"><h3>Обращение #'+number(selected.id)+'</h3><a class="support-link" href="https://vk.com/id'+esc(selected.uid.slice(3))+'" target="_blank" rel="noopener noreferrer">Профиль игрока ↗</a>'+(selected.target?'<a class="support-link" href="https://vk.com/id'+esc(selected.target.slice(3))+'" target="_blank" rel="noopener noreferrer">Игрок из жалобы ↗</a>':'')+'<p class="support-full-text">'+esc(selected.body)+'</p>'+(selected.status==='open'?(confirm||'<label>Ответ<textarea id="admin-ticket-reply" maxlength="600" rows="4" placeholder="Ответ игроку"></textarea></label><button class="primary" data-action="admin_ticket_prepare">Ответить и закрыть</button>'):'<div class="support-answer"><b>Ответ</b><p>'+esc(selected.reply)+'</p></div>')+'</div>':'')+'<button class="secondary admin-wide" data-action="admin_logout">Закрыть админку</button>';
+}
+
 function showAdmin(){
  if(!data?.admin)return;
  modalOpen=false;setMode('admin');$('modal').classList.remove('hide');
  if(vkAdminMode())return adminFetch('admin_dashboard');
  drawAdmin();
 }
-function resetAdmin(){adminGeneration++;adminKey='';adminData=null;adminSelected='';adminPending=null;adminBusy=false;adminSection='players';adminKind='promo';campaignDraft={}}
+function resetAdmin(){adminTicket=0;adminGeneration++;adminKey='';adminData=null;adminSelected='';adminPending=null;adminBusy=false;adminSection='players';adminKind='promo';campaignDraft={}}
 function drawAdmin(){
  if(modalMode!=='admin')return;
  const d=adminData;const selected=d?.users.find(u=>u.id===adminSelected);
@@ -868,6 +914,7 @@ function drawAdmin(){
  if(!d&&vkAdminMode()){$('modal-body').innerHTML=head+'<div class="card"><h3>'+ (adminBusy?'Проверяем доступ ВКонтакте…':'Вход через ВКонтакте')+'</h3><p class="subtext">'+(adminBusy?'':'Если панель не открылась, обнови доступ.')+'</p>'+(adminBusy?'':'<button class="primary admin-wide" data-action="admin_retry">Открыть админку</button>')+'</div>';return}
  if(!d){$('modal-body').innerHTML=head+'<div class="card"><h3>Вход владельца</h3><p class="subtext">Введи отдельный ключ администратора.</p><input id="admin-key" type="password" maxlength="512" autocomplete="off" placeholder="Ключ доступа"><button class="primary admin-wide" data-action="admin_login" '+(adminBusy?'disabled':'')+'>Войти</button></div>';return}
  if(adminSection==='campaigns'){$('modal-body').innerHTML=head+campaignAdminPanel(d);return}
+ if(adminSection==='support'){$('modal-body').innerHTML=head+adminSupportPanel(d);return}
  const stats=[['Игроков',d.players],['Блокировок',d.blocked],['Покупок',d.orders],['Голосов',d.votes]];
  $('modal-body').innerHTML=head+adminNav()+'<div class="tiny">Оплата: '+esc(({off:'выключена',test:'тестовая',live:'включена'})[d.mode]||'выключена')+'</div><div class="grid2">'+stats.map(([n,v])=>'<div class="card admin-stat"><div class="subtext">'+n+'</div><h2>'+number(v)+'</h2></div>').join('')+'</div>'+
  '<div class="card"><div class="split"><h3>Игроки</h3><button class="link-btn" data-action="admin_reload">Обновить</button></div><div class="profile-form"><input id="admin-search" maxlength="100" placeholder="VK ID, имя, канал" value="'+esc(d.query)+'"><button class="secondary" data-action="admin_search">Найти</button></div>'+
@@ -898,7 +945,9 @@ async function adminClick(a,b){
  if(a==='admin_retry'&&vkAdminMode()){await adminFetch('admin_dashboard');return}
  if(a==='admin_login'){adminKey=$('admin-key').value;if(adminKey.length<20){toast('Проверь ключ доступа.',true);return}await adminFetch('admin_dashboard');return}
  if(a==='admin_logout'){resetAdmin();closeModal();return}
- if(a==='admin_section'){adminSection=b.dataset.item==='campaigns'?'campaigns':'players';adminSelected='';adminPending=null;drawAdmin();$('modal-body').scrollTop=0;return}
+ if(a==='admin_section'){adminSection=['players','campaigns','support'].includes(b.dataset.item)?b.dataset.item:'players';adminTicket=0;adminSelected='';adminPending=null;drawAdmin();$('modal-body').scrollTop=0;return}
+ if(a==='admin_ticket'){adminTicket=Number(b.dataset.item);adminPending=null;drawAdmin();document.querySelector('.admin-ticket-edit')?.scrollIntoView?.({block:'nearest'});return}
+ if(a==='admin_ticket_prepare'){const reply=$('admin-ticket-reply').value.trim();if(reply.length<2||reply.length>600){toast('Ответ: от 2 до 600 символов.',true);return}adminPending={cmd:'admin_support_reply',args:{ticket_id:adminTicket,reply,request_id:crypto.randomUUID()},reason:reply};drawAdmin();return}
  if(a==='admin_campaign_kind'){if(['promo','gift','news'].includes(b.dataset.item)){adminKind=b.dataset.item;campaignDraft={};drawAdmin()}return}
  if(a==='admin_campaign_prepare'){prepareCampaign();return}
  if(a==='admin_campaign_stop_preview'){const row=adminData.campaigns?.find(r=>r.id===Number(b.dataset.item));if(row){adminPending={cmd:'admin_campaign_stop',args:{campaign_id:row.id,request_id:crypto.randomUUID()},label:'Остановить: '+row.title,reason:'Уже полученные награды останутся у игроков.'};drawAdmin();$('modal-body').scrollTop=0}return}
@@ -960,7 +1009,7 @@ function rankCard(r,weekly=false){
  const invite=!weekly&&!r.mine&&r.subs>=100&&p().subs>=100;
  const battle=invite&&!(data.battles||[]).some(b=>b.status==='active'||b.status==='pending')&&Math.max(r.subs,p().subs)<=3*Math.min(r.subs,p().subs);
  const actions=invite?'<div class="rank-actions"><button class="secondary" aria-label="Пригласить на коллаборацию" data-action="invite" data-item="'+esc(r.id)+'">🤝 Коллаборация</button>'+(battle?'<button class="secondary" aria-label="Вызвать на батл" data-action="battle_invite" data-item="'+esc(r.id)+'">⚔ Батл · '+money(leagueForSubs(Math.min(r.subs,p().subs))?.battle??500)+'</button>':'')+'</div>':'';
- return '<div class="card rowcard rank-row '+(r.mine?'mine':'')+'"><div class="rank-num">'+(r.place<=3?placeMark(r.place):number(r.place))+'</div>'+link+'<div class="rank-followers">'+compact(weekly?r.views:r.subs)+'<small>'+(rankMode==='season'?'очков':weekly?'просмотров':'подписчиков')+'</small></div>'+actions+'</div>';
+ return '<div class="card rowcard rank-row '+(r.mine?'mine':'')+'"><div class="rank-num">'+(r.place<=3?placeMark(r.place):number(r.place))+'</div>'+link+'<div class="rank-followers">'+compact(weekly?r.views:r.subs)+'<small>'+(rankMode==='season'?'очков':weekly?'просмотров':'подписчиков')+'</small></div>'+actions+(data.support?.enabled&&match&&!r.mine?'<button class="rank-report" data-action="support_report" data-item="'+esc(r.id)+'">Пожаловаться</button>':'')+'</div>';
 
 }
 document.addEventListener('error',e=>{if(e.target.classList?.contains('rank-photo')){failedRankPhotos.add(e.target.getAttribute('src'));e.target.hidden=true}},true);
@@ -991,7 +1040,7 @@ function ranking(){
  const list=rows.map(r=>rankCard(r,weekly)).join('');
  return headerTitle('Топ блогеров','Соревнуйся с другими авторами.')+controls+(weekly?tournamentPanel():'')+period+podium(rows,weekly)+(rows.length?titleRow('Все участники'):'')+(weekly?'<p class="subtext">Рейтинг участников твоей лиги. Учитываются новые ролики, включая продвижение и офлайн-охват до конца недели. Сброс в понедельник 00:00 UTC.</p>':'')+list+(!list?'<div class="card empty">Рейтинг лиги пока пуст. Опубликуй первый ролик этой недели.</div>':'')+(weekly?tournamentResults():'')+(!weekly?titleRow('Батлы и коллаборации')+boostStrip()+invites+battles+(!battles?'<div class="card"><h3>⚔ Вызови соперника</h3><p class="subtext">Батлы от 100 подписчиков, против каналов похожего размера. Первый ролик каждого участника, 24 часа. Приз зависит от размера меньшего канала и фиксируется при вызове. Оба должны опубликовать видео.</p></div>':''):'')+'<p class="subtext">Рейтинг обновляется при активности игроков.</p>';
 }
-function profilePage(){const s=stage();return headerTitle('Профиль','Твой канал и карьерные достижения.')+hero()+campaignEntry()+(data.admin?'<div class="card"><button class="secondary admin-wide" data-action="admin_open">Панель администратора</button></div>':'')+'<div class="card"><h3>Название канала</h3><div class="profile-form" style="margin-top:11px"><input maxlength="24" id="channel-name" aria-label="Название канала" value="'+esc(draftName??p().name)+'"><button class="secondary" data-action="rename">Сохранить</button></div>'+'</div>'+soundPanel()+reputationCard()+plaquesPanel()+specialtiesPage()+medalCard()+leagueInfo()+'<div class="grid2"><div class="card"><div class="subtext">Доход канала</div><h2 class="total-gain">'+money(p().revenue)+'</h2></div><div class="card"><div class="subtext">Комментариев</div><h2>'+number(p().comments)+'</h2></div><div class="card"><div class="subtext">Событий завершено</div><h2>'+number(p().events_done||0)+'</h2></div><div class="card"><div class="subtext">Оборудование</div><h2>'+(p().gear+1)+'/'+data.gear.length+'</h2></div><div class="card"><div class="subtext">Батлов сыграно</div><h2>'+number(p().battles_played||0)+'</h2></div><div class="card"><div class="subtext">Побед в батлах</div><h2 class="total-gain">'+number(p().battle_wins||0)+'</h2></div><div class="card"><div class="subtext">Сотрудников</div><h2>'+number((p().team||[]).length)+'/'+(data.team||[]).length+'</h2></div><div class="card"><div class="subtext">Персональных контрактов</div><h2>'+number(p().brands_done||0)+'</h2></div><div class="card"><div class="subtext">Недельных целей</div><h2>'+number(p().weekly_goals_done||0)+'</h2></div></div>'+titleRow('Карьера')+'<div class="card">'+data.stages.map((a,i)=>'<div class="stage '+(i<s.i?'done':i===s.i?'current':'')+'"><span class="circle">'+(i<s.i?'✓':i+1)+'</span><span>'+esc(a[1])+'</span><span class="subtext">'+number(a[0])+'</span></div>').join('')+'</div>'}
+function profilePage(){const s=stage();return headerTitle('Профиль','Твой канал и карьерные достижения.')+hero()+campaignEntry()+supportEntry()+(data.admin?'<div class="card"><button class="secondary admin-wide" data-action="admin_open">Панель администратора</button></div>':'')+'<div class="card"><h3>Название канала</h3><div class="profile-form" style="margin-top:11px"><input maxlength="24" id="channel-name" aria-label="Название канала" value="'+esc(draftName??p().name)+'"><button class="secondary" data-action="rename">Сохранить</button></div>'+'</div>'+soundPanel()+reputationCard()+plaquesPanel()+specialtiesPage()+medalCard()+leagueInfo()+'<div class="grid2"><div class="card"><div class="subtext">Доход канала</div><h2 class="total-gain">'+money(p().revenue)+'</h2></div><div class="card"><div class="subtext">Комментариев</div><h2>'+number(p().comments)+'</h2></div><div class="card"><div class="subtext">Событий завершено</div><h2>'+number(p().events_done||0)+'</h2></div><div class="card"><div class="subtext">Оборудование</div><h2>'+(p().gear+1)+'/'+data.gear.length+'</h2></div><div class="card"><div class="subtext">Батлов сыграно</div><h2>'+number(p().battles_played||0)+'</h2></div><div class="card"><div class="subtext">Побед в батлах</div><h2 class="total-gain">'+number(p().battle_wins||0)+'</h2></div><div class="card"><div class="subtext">Сотрудников</div><h2>'+number((p().team||[]).length)+'/'+(data.team||[]).length+'</h2></div><div class="card"><div class="subtext">Персональных контрактов</div><h2>'+number(p().brands_done||0)+'</h2></div><div class="card"><div class="subtext">Недельных целей</div><h2>'+number(p().weekly_goals_done||0)+'</h2></div></div>'+titleRow('Карьера')+'<div class="card">'+data.stages.map((a,i)=>'<div class="stage '+(i<s.i?'done':i===s.i?'current':'')+'"><span class="circle">'+(i<s.i?'✓':i+1)+'</span><span>'+esc(a[1])+'</span><span class="subtext">'+number(a[0])+'</span></div>').join('')+'</div>'}
 function render(){
  if(!data)return;
  const name=document.activeElement?.id==='channel-name';if(name&&tab==='profile')return;
@@ -1063,7 +1112,7 @@ document.addEventListener('input',e=>{
   document.querySelectorAll('[data-title-preset]').forEach(x=>{const selected=titleOptions()[Number(x.dataset.titlePreset)]===videoTitle;x.classList.toggle('selected',selected);x.setAttribute('aria-pressed',String(selected))});
  }
 });
-document.addEventListener('input',e=>{if(e.target.id==='promo-code')promoDraft=e.target.value});
+document.addEventListener('input',e=>{if(e.target.id==='promo-code')promoDraft=e.target.value;if(e.target.id==='support-body')supportDraft.body=e.target.value;if(e.target.id==='support-topic')supportDraft.category=e.target.value});
 document.addEventListener('click',async e=>{const b=e.target.closest('button');if(!b||b.disabled)return;
  if(b.dataset.leaguesToggle){leagueTableOpen=!leagueTableOpen;render();return}
  if(b.dataset.shopMode){shopMode=b.dataset.shopMode;tab='shop';render();window.scrollTo(0,0);return}
@@ -1079,6 +1128,15 @@ document.addEventListener('click',async e=>{const b=e.target.closest('button');i
  if(b.dataset.format){format=b.dataset.format;drawModal();return}
  const a=b.dataset.action;if(!a)return;
  if(a==='donate_buy'){await buyDonation(b.dataset.item);return}
+ if(a==='support_open'||a==='support_report'){supportDraft={category:a==='support_report'?'report':b.dataset.item==='payment'?'payment':'technical',body:'',target:a==='support_report'?b.dataset.item:''};supportPending=null;showSupport();return}
+ if(a==='support_clear_target'){supportDraft.target='';showSupport();return}
+ if(a==='support_submit'){
+  supportDraft.body=$('support-body').value;supportDraft.category=$('support-topic').value;if(supportDraft.category!=='report')supportDraft.target='';
+  if(supportDraft.body.trim().length<5){toast('Опиши вопрос минимум в 5 символах.',true);return}
+  const fingerprint=JSON.stringify(supportDraft);if(!supportPending||supportPending.fingerprint!==fingerprint)supportPending={fingerprint,id:crypto.randomUUID()};
+  const ok=await api(a,{...supportDraft,request_id:supportPending.id});
+  if(ok){supportDraft={category:'technical',body:'',target:''};supportPending=null}if(modalMode==='support')showSupport();return
+ }
  if(a==='campaigns_open'){showCampaigns();return}
  if(a==='promo_redeem'){promoDraft=$('promo-code').value;const ok=await api(a,{code:promoDraft});if(ok&&data.message?.startsWith('Награда получена:'))promoDraft='';if(modalMode==='campaigns')showCampaigns();return}
  if(a==='gift_claim'){await api(a,{campaign_id:Number(b.dataset.item)});if(modalMode==='campaigns')showCampaigns();return}
@@ -1094,7 +1152,8 @@ document.addEventListener('click',async e=>{const b=e.target.closest('button');i
 $('modal').addEventListener('click',e=>{if(e.target===$('modal')&&modalMode!=='recording')closeModal()});
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&modalMode!=='recording')closeModal()});
 setInterval(()=>{if(!data)return;if(modalMode==='compose'){const btn=$('modal-body').querySelector('[data-action=publish]');const f=data.formats.find(x=>x.id===format);const wait=publishWait();if(btn&&f){btn.disabled=!!(busy||wait||p().energy<f.energy||!validPackaging());btn.textContent=wait?'Следующий ролик через '+wait+' сек':'Опубликовать · '+f.energy+' эн.'}}const x=$('energy-timer');if(x&&p().energy<100){const now=data.now+(Date.now()-data.received)/1000;const sec=Math.max(0,Math.ceil(data.energy_period-(now-p().energy_at)));x.textContent='Следующая энергия через '+sec+' сек'}},1000);
-setInterval(()=>{if(!document.hidden&&!busy)api('state').then(ok=>{if(!ok)return;if(modalOpen){if(document.activeElement?.id!=='video-title-input')drawModal()}else if(modalMode==='details'&&activeDetail)showDetails(activeDetail,true);else if(modalMode==='comments')showComments(true);else if(modalMode==='notices')showNotices(true);else if(modalMode==='campaigns')showCampaigns(true)})},5000);
+setInterval(()=>{if(!document.hidden&&!busy)api('state').then(ok=>{if(!ok)return;if(modalOpen){if(document.activeElement?.id!=='video-title-input')drawModal()}else if(modalMode==='details'&&activeDetail)showDetails(activeDetail,true);else if(modalMode==='comments')showComments(true);else if(modalMode==='notices')showNotices(true);else if(modalMode==='campaigns')showCampaigns(true);else if(modalMode==='support')showSupport(true)})},12000);
+window.addEventListener?.('online',()=>{if(!busy)api('state')});
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&!busy)api('state')});
 api();
 </script>

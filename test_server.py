@@ -35,6 +35,43 @@ class GameTest(unittest.TestCase):
     def act(self,action,**kw):
         return s.action(self.db,self.uid,self.p,dict(action=action,**kw),self.now)
 
+    def test_v16_support_privacy_replay_and_limits(self):
+        other="vk:101"
+        s.save_player(self.db,other,s.new_player(other,self.now))
+        req=dict(category="report",body="Проверка жалобы",target=other,request_id="00000000-0000-4000-8000-000000000001")
+        self.act("support_submit",**req)
+        self.act("support_submit",**req)
+        self.assertEqual(len(s.public_support(self.db,self.uid)["tickets"]),1)
+        self.assertEqual(s.public_support(self.db,other)["tickets"],[])
+        self.assertFalse(s.public_support(self.db,"demo:abc")["enabled"])
+        with self.assertRaises(s.GameError):s.support_submit(self.db,"demo:abc",req,self.now)
+        with self.assertRaises(s.GameError):self.act("support_submit",**dict(req,body="Изменённый текст"))
+        with self.assertRaises(s.GameError):self.act("support_submit",**dict(req,target=self.uid,request_id="00000000-0000-4000-8000-000000000002"))
+        for j in (2,3):
+            self.act("support_submit",**dict(req,request_id="00000000-0000-4000-8000-00000000000"+str(j)))
+        with self.assertRaises(s.GameError):self.act("support_submit",**dict(req,request_id="00000000-0000-4000-8000-000000000004"))
+        ticket=s.public_support(self.db,self.uid)["tickets"][0]
+        self.assertEqual(s.admin_support(self.db)["open"],3)
+        reply=dict(ticket_id=ticket["id"],reply="Спасибо, проверим.",request_id="00000000-0000-4000-8000-000000000005")
+        s.admin_support_reply(self.db,other,reply,self.now)
+        s.admin_support_reply(self.db,other,reply,self.now)
+        self.assertEqual(s.admin_support(self.db)["open"],2)
+        self.assertEqual(s.public_support(self.db,self.uid)["tickets"][0]["reply"],reply["reply"])
+        self.assertEqual(self.db.execute("SELECT COUNT(*) FROM admin_log WHERE request_id=?",(reply["request_id"],)).fetchone()[0],1)
+
+    def test_v16_banned_users_hidden_in_rank(self):
+        other="vk:101"
+        q=s.new_player(other,self.now)
+        q["subs"]=1000
+        q["week_views"]=200
+        s.save_player(self.db,other,q)
+        state=s.public_state(self.db,self.uid,self.p,self.now)
+        self.assertTrue(any(x["id"]==other for x in state["ranking"]))
+        self.db.execute("INSERT INTO admin_bans(uid,reason,created) VALUES(?,?,?)",(other,"test",self.now))
+        state=s.public_state(self.db,self.uid,self.p,self.now)
+        self.assertFalse(any(x["id"]==other for x in state["ranking"]))
+        self.assertEqual(state["place"],1)
+
     def test_v12_title_cover_validation_and_legacy_clients(self):
         for args in (dict(title="x"),dict(title="a"*65),dict(title="abc\u202e"),dict(title=42),
                      dict(title="    "),dict(title=".."),dict(cover=True),dict(cover=5),dict(cover="1"),dict(cover=None)):
@@ -289,7 +326,7 @@ class GameTest(unittest.TestCase):
         s.refresh(self.p,self.now+2)
         self.assertTrue(self.p["notices"][0]["read"])
         state=s.public_state(self.db,self.uid,self.p,self.now)
-        self.assertEqual(state["version"],15)
+        self.assertEqual(state["version"],16)
         self.assertEqual(sum(a["earned"] for a in state["plaques"]),2)
 
     def test_v9_view_alerts_and_stable_comments(self):

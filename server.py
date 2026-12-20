@@ -508,11 +508,76 @@ def campaign_action(db,uid,p,data,now):
     except GameError as err:return str(err)
 
 
+# Release support: bounded private tickets, visible only to the sender and admins.
+SUPPORT_CATEGORIES={"technical":"Ошибка игры","payment":"Покупки","report":"Жалоба на игрока","data":"Вопрос о данных","other":"Другое"}
+
+def public_https_url(value):
+    if not isinstance(value,str) or not value or len(value)>2048 or any(c.isspace() or ord(c)<32 or c in '\\<>"' for c in value):return ""
+    try:
+        p=urlsplit(value)
+        if p.scheme=="https" and p.hostname and p.username is None and p.password is None and p.port in (None,443):return value
+    except ValueError:pass
+    return ""
+
+SUPPORT_URL=public_https_url(os.environ.get("BLOGGER_SUPPORT_URL",""))
+PRIVACY_URL=public_https_url(os.environ.get("BLOGGER_PRIVACY_URL",""))
+RULES_URL=public_https_url(os.environ.get("BLOGGER_RULES_URL",""))
+
+def public_support(db,uid):
+    real=uid.startswith("vk:")
+    rows=db.execute("""SELECT id,category,body,target,status,reply,created,answered FROM support_tickets
+        WHERE uid=? ORDER BY id DESC LIMIT 10""",(uid,)) if real else []
+    return dict(enabled=real,tickets=[dict(r) for r in rows],contact=SUPPORT_URL,privacy=PRIVACY_URL,rules=RULES_URL)
+
+def support_submit(db,uid,data,now):
+    if not uid.startswith("vk:"):raise GameError("Обращения доступны в игре ВКонтакте.")
+    category=data.get("category");rid=data.get("request_id")
+    if not isinstance(category,str) or category not in SUPPORT_CATEGORIES:raise GameError("Выбери тему обращения.")
+    if not isinstance(rid,str) or not re.fullmatch(r"[a-f0-9-]{36}",rid):raise GameError("Неверный номер обращения.")
+    body=campaign_text(data.get("body"),5,500)
+    target=data.get("target","") if category=="report" else ""
+    if not isinstance(target,str) or (target and (not re.fullmatch(r"vk:[1-9][0-9]{0,18}",target) or target==uid or not db.execute("SELECT 1 FROM creators WHERE uid=?",(target,)).fetchone())):raise GameError("Игрок не найден.")
+    previous=db.execute("SELECT category,body,target FROM support_tickets WHERE uid=? AND request_id=?",(uid,rid)).fetchone()
+    if previous:
+        if (previous["category"],previous["body"],previous["target"])!=(category,body,target):raise GameError("Номер обращения уже использован.")
+        return "Обращение отправлено."
+    if db.execute("SELECT COUNT(*) FROM support_tickets WHERE uid=? AND created>?",(uid,now-86400)).fetchone()[0]>=3:
+        raise GameError("Не больше 3 обращений за 24 часа.")
+    if db.execute("SELECT COUNT(*) FROM support_tickets WHERE uid=? AND status='open'",(uid,)).fetchone()[0]>=5:
+        raise GameError("Дождись ответа на предыдущие обращения.")
+    db.execute("""INSERT INTO support_tickets(uid,request_id,category,body,target,status,reply,created)
+        VALUES(?,?,?,?,?,'open','',?)""",(uid,rid,category,body,target,int(now)))
+    return "Обращение отправлено."
+
+def admin_support_reply(db,uid,data,now):
+    ticket=campaign_int(data.get("ticket_id"),1,2**53-1,"Номер обращения")
+    body=campaign_text(data.get("reply"),2,600)
+    rid=data.get("request_id","")
+    if not isinstance(rid,str) or not re.fullmatch(r"[a-f0-9-]{36}",rid):raise GameError("Неверный номер операции.")
+    fingerprint=json.dumps(["admin_support_reply",ticket,body],ensure_ascii=False,separators=(",",":"))
+    previous=db.execute("SELECT fingerprint FROM admin_log WHERE operator=? AND request_id=?",(uid,rid)).fetchone()
+    if previous:
+        if previous["fingerprint"]!=fingerprint:raise GameError("Номер операции уже использован.")
+        return
+    row=db.execute("SELECT uid,status FROM support_tickets WHERE id=?",(ticket,)).fetchone()
+    if not row or row["status"]!="open":raise GameError("Обращение уже закрыто или не найдено.")
+    db.execute("UPDATE support_tickets SET status='answered',reply=?,answered=?,operator=? WHERE id=?",(body,int(now),uid,ticket))
+    db.execute("INSERT INTO admin_log(operator,target,action,reason,created,request_id,fingerprint) VALUES(?,?,?,?,?,?,?)",
+               (uid,row["uid"],"Ответ поддержки","Обращение #"+str(ticket),int(now),rid,fingerprint))
+
+def admin_support(db):
+    return dict(open=db.execute("SELECT COUNT(*) FROM support_tickets WHERE status='open'").fetchone()[0],
+                tickets=[dict(r) for r in db.execute("""SELECT id,uid,category,body,target,status,reply,created,answered
+                FROM support_tickets ORDER BY CASE WHEN status='open' THEN 0 ELSE 1 END,id DESC LIMIT 50""")])
+
+
 def admin_action(db,uid,data,now):
     cmd=data.get("action")
-    if cmd not in ("admin_dashboard","admin_adjust","admin_ban","admin_unban")+CAMPAIGN_COMMANDS:
+    if cmd not in ("admin_dashboard","admin_adjust","admin_ban","admin_unban","admin_support_reply")+CAMPAIGN_COMMANDS:
         raise GameError("Неизвестная команда.")
-    if cmd in CAMPAIGN_COMMANDS:
+    if cmd=="admin_support_reply":
+        admin_support_reply(db,uid,data,now)
+    elif cmd in CAMPAIGN_COMMANDS:
         admin_campaign_action(db,uid,data,now)
     elif cmd!="admin_dashboard":
         target=data.get("target","");reason=data.get("reason","");rid=data.get("request_id","")
@@ -556,7 +621,7 @@ def admin_action(db,uid,data,now):
             users.append(dict(id=r["uid"],name=q["name"],profile=info,cash=q["cash"],subs=q["subs"],energy=q["energy"],videos=q["count"],vip=bool(q.get("vip")),banned=bool(r["banned"])))
         total+=1
     counts=db.execute("SELECT COUNT(*),COALESCE(SUM(price),0) FROM donation_orders WHERE mode='live' AND state='paid'").fetchone()
-    return dict(users=users,total=total,page=page,query=query,campaigns=admin_campaigns(db,now),players=db.execute("SELECT COUNT(*) FROM creators WHERE uid LIKE 'vk:%'").fetchone()[0],
+    return dict(users=users,total=total,page=page,query=query,campaigns=admin_campaigns(db,now),support=admin_support(db),players=db.execute("SELECT COUNT(*) FROM creators WHERE uid LIKE 'vk:%'").fetchone()[0],
                 blocked=db.execute("SELECT COUNT(*) FROM admin_bans").fetchone()[0],orders=counts[0],votes=counts[1],mode=PAYMENT_MODE,
                 audit=[dict(r) for r in db.execute("SELECT operator,target,action,reason,created FROM admin_log ORDER BY id DESC LIMIT 20")],
                 purchases=[dict(r) for r in db.execute("SELECT receiver,sku,price,state,mode,updated FROM donation_orders ORDER BY id DESC LIMIT 20")],
@@ -593,7 +658,7 @@ def public_season(db,uid,p,now):
     league=league_by_id(row["league"]) if row else league_for(p["subs"])
     scope=uid.split(":")[0]+":%"
     leaders=[]
-    for i,r in enumerate(db.execute("SELECT s.uid,s.points,c.data FROM season_scores s JOIN creators c ON c.uid=s.uid WHERE s.season=? AND s.league=? AND s.uid LIKE ? AND s.points>0 ORDER BY s.points DESC,s.uid LIMIT 20",(sid,league["id"],scope)),1):
+    for i,r in enumerate(db.execute("SELECT s.uid,s.points,c.data FROM season_scores s JOIN creators c ON c.uid=s.uid WHERE s.season=? AND s.league=? AND s.uid LIKE ? AND NOT EXISTS(SELECT 1 FROM admin_bans b WHERE b.uid=s.uid) AND s.points>0 ORDER BY s.points DESC,s.uid LIMIT 20",(sid,league["id"],scope)),1):
         q=json.loads(r["data"])
         leaders.append(dict(id=r["uid"],name=q["name"],points=r["points"],views=r["points"],mine=r["uid"]==uid,place=i,vip=bool(q.get("vip")),vk_profile=vk_profile(r["uid"],q.get("vk_profile"))))
     points=row["points"] if row else 0
@@ -604,7 +669,7 @@ def public_season(db,uid,p,now):
         for i,t in enumerate(SEASON_GOALS):
             if r["points"]>=t and not r["claimed"]&(1<<i):
                 pending.append(dict(item=f"{r['season']}:{i}",target=t,reward=season_reward(league_by_id(r["league"]),i),genre=season_genre(r["season"]),exclusive=i==2))
-    place=db.execute("SELECT COUNT(*) FROM season_scores WHERE season=? AND league=? AND uid LIKE ? AND (points>? OR (points=? AND uid<?))",(sid,league["id"],scope,points,points,uid)).fetchone()[0]+1 if points else None
+    place=db.execute("SELECT COUNT(*) FROM season_scores WHERE season=? AND league=? AND uid LIKE ? AND NOT EXISTS(SELECT 1 FROM admin_bans b WHERE b.uid=season_scores.uid) AND (points>? OR (points=? AND uid<?))",(sid,league["id"],scope,points,points,uid)).fetchone()[0]+1 if points else None
     return dict(id=sid,genre=season_genre(sid),ends=(sid+1)*SEASON_PERIOD,league=league["name"],points=points,day_count=row["day_count"] if row and row["day"]==day else 0,goals=goals,pending=pending,leaders=leaders,place=place)
 # V12 metrics are simulated from the publication's original context. They are
 # descriptive only: neither cover, title, source split nor retention changes reach.
@@ -818,6 +883,9 @@ def init_db():
         db.execute("""CREATE TABLE IF NOT EXISTS campaign_claims(campaign_id INTEGER NOT NULL,uid TEXT NOT NULL,cash INTEGER NOT NULL,energy INTEGER NOT NULL,debt_paid INTEGER NOT NULL,created INTEGER NOT NULL,PRIMARY KEY(campaign_id,uid))""")
         db.execute("CREATE INDEX IF NOT EXISTS campaign_claims_uid ON campaign_claims(uid,created DESC)")
         db.execute("""CREATE TABLE IF NOT EXISTS promo_attempts(uid TEXT PRIMARY KEY,started REAL NOT NULL,attempts INTEGER NOT NULL)""")
+        db.execute("""CREATE TABLE IF NOT EXISTS support_tickets(id INTEGER PRIMARY KEY AUTOINCREMENT,uid TEXT NOT NULL,request_id TEXT NOT NULL,category TEXT NOT NULL,body TEXT NOT NULL,target TEXT NOT NULL,status TEXT NOT NULL,reply TEXT NOT NULL,created INTEGER NOT NULL,answered INTEGER,operator TEXT,UNIQUE(uid,request_id))""")
+        db.execute("CREATE INDEX IF NOT EXISTS support_uid_time ON support_tickets(uid,created DESC)")
+        db.execute("CREATE INDEX IF NOT EXISTS support_status ON support_tickets(status,id DESC)")
         db.execute("CREATE TABLE IF NOT EXISTS admin_bans(uid TEXT PRIMARY KEY,reason TEXT NOT NULL,created INTEGER NOT NULL)")
         db.execute("""CREATE TABLE IF NOT EXISTS admin_log(id INTEGER PRIMARY KEY AUTOINCREMENT,operator TEXT NOT NULL,target TEXT NOT NULL,action TEXT NOT NULL,reason TEXT NOT NULL,created INTEGER NOT NULL,request_id TEXT NOT NULL,fingerprint TEXT NOT NULL,UNIQUE(operator,request_id))""")
         db.execute("""CREATE TABLE IF NOT EXISTS season_scores(
@@ -1112,6 +1180,7 @@ def battle_action(db,uid,p,data,now):
         if not isinstance(target,str) or target==uid or target.split(":")[0]!=uid.split(":")[0]:
             raise GameError("Выбери другого участника.")
         row=db.execute("SELECT data FROM creators WHERE uid=?",(target,)).fetchone()
+        if banned(db,target):raise GameError("Этот игрок недоступен.")
         if not row or not battle_peer_ok(p,json.loads(row["data"])):
             raise GameError("Батлы доступны от 100 подписчиков и с соперником похожего масштаба (разница не более ×3).")
         if battle_busy(db,uid,now) or battle_busy(db,target,now):
@@ -1128,6 +1197,7 @@ def battle_action(db,uid,p,data,now):
         if not r or uid!=(r["sender"] if cmd=="battle_cancel" else r["receiver"]):
             raise GameError("Приглашение уже недоступно.")
         if cmd=="battle_accept":
+            if banned(db,r["sender"]):raise GameError("Этот игрок недоступен.")
             other=load_player(db,r["sender"],now)
             if not battle_peer_ok(p,other):
                 raise GameError("Каналы теперь относятся к разным масштабам. Выбери другого соперника.")
@@ -1157,6 +1227,7 @@ def public_battles(db,uid,now):
     result=[]
     for r in rows:
         other=r["receiver"] if uid==r["sender"] else r["sender"]
+        if r["status"]=="pending" and banned(db,other):continue
         other_row=db.execute("SELECT data FROM creators WHERE uid=?",(other,)).fetchone()
         other_name=json.loads(other_row["data"])["name"] if other_row else "Блогер"
         entry=dict(id=r["id"],opponent=other_name,opponent_id=other,incoming=r["receiver"]==uid,status=r["status"],prize_win=r["prize_win"],prize_draw=r["prize_draw"],prize_loss=r["prize_loss"],prize_subs=r["prize_subs"])
@@ -1195,7 +1266,7 @@ def finalize_tournaments(db,now):
     if current<=meta["next_week"]:return
     # Always finalize before any weekly reset, accounting for offline distribution.
     best={}
-    rows=db.execute("SELECT uid,data,week_start,week_views,week_league,week_subs,subscribers FROM creators WHERE week_start>=? AND week_start<?",(meta["next_week"],current))
+    rows=db.execute("SELECT uid,data,week_start,week_views,week_league,week_subs,subscribers FROM creators WHERE week_start>=? AND week_start<? AND NOT EXISTS(SELECT 1 FROM admin_bans b WHERE b.uid=creators.uid)",(meta["next_week"],current))
     for row in rows:
         uid=row["uid"]
         scope=uid.split(":")[0]
@@ -1271,6 +1342,7 @@ def action(db,uid,p,data,now):
     cmd=data.get("action","state")
     day=int(now//86400)
     if cmd=="state": return ""
+    if cmd=="support_submit":return support_submit(db,uid,data,now)
     if cmd in ("promo_redeem","gift_claim"):return campaign_action(db,uid,p,data,now)
     if cmd=="season_claim":return season_claim(db,uid,p,data,now)
     if cmd=="series_create":
@@ -1451,7 +1523,7 @@ def action(db,uid,p,data,now):
         return "Рекламный контракт выполнен!"
     if cmd=="rename":
         name=data.get("name")
-        if not isinstance(name,str) or not 2<=len(name.strip())<=24 or any(ord(c)<32 or ord(c)==127 for c in name):
+        if not isinstance(name,str) or not 2<=len(name.strip())<=24 or any(unicodedata.category(c) in ("Cc","Cf","Cs") for c in name) or not any(c.isalnum() or unicodedata.category(c)=="So" for c in name):
             raise GameError("Название должно содержать от 2 до 24 символов.")
         p["name"]=name.strip()
         return "Название канала обновлено."
@@ -1460,6 +1532,7 @@ def action(db,uid,p,data,now):
         if not isinstance(target,str) or target==uid or target.split(":")[0]!=uid.split(":")[0]:
             raise GameError("Нельзя отправить такое приглашение.")
         row=db.execute("SELECT data FROM creators WHERE uid=?",(target,)).fetchone()
+        if banned(db,target):raise GameError("Этот игрок недоступен.")
         if not row or p["subs"]<100 or row_subs(row)<100:raise GameError("Коллаборации открываются со 100 подписчиков у обоих.")
         if db.execute("SELECT 1 FROM collabs WHERE sender=? AND created>=?",(uid,day*86400)).fetchone():
             raise GameError("Можно отправить одно приглашение в сутки.")
@@ -1472,6 +1545,7 @@ def action(db,uid,p,data,now):
         if not r:raise GameError("Приглашение уже недоступно.")
         db.execute("UPDATE collabs SET status=? WHERE id=?",("accepted" if cmd=="accept" else "declined",r["id"]))
         if cmd=="accept":
+            if banned(db,r["sender"]):raise GameError("Этот игрок недоступен.")
             other=load_player(db,r["sender"],now)
             refresh(other,now)
             other["boost"]+=1
@@ -1546,14 +1620,14 @@ def public_event(p):
 def public_state(db,uid,p,now,message=""):
     # Demo accounts cannot enter the VK leaderboard.
     scope=uid.split(":")[0]+":%"
-    rank_rows=db.execute("SELECT uid,data,subscribers FROM creators WHERE uid LIKE ? ORDER BY subscribers DESC, uid ASC LIMIT 50",(scope,)).fetchall()
+    rank_rows=db.execute("SELECT uid,data,subscribers FROM creators WHERE uid LIKE ? AND NOT EXISTS(SELECT 1 FROM admin_bans b WHERE b.uid=creators.uid) ORDER BY subscribers DESC, uid ASC LIMIT 50",(scope,)).fetchall()
     rank=[]
     for i,r in enumerate(rank_rows,1):
         q=json.loads(r["data"])
         rank.append(dict(id=r["uid"],name=q["name"],subs=r["subscribers"],mine=r["uid"]==uid,place=i,vip=bool(q.get("vip")),vk_profile=vk_profile(r["uid"],q.get("vk_profile"))))
-    position=db.execute("SELECT COUNT(*) FROM creators WHERE uid LIKE ? AND (subscribers>? OR (subscribers=? AND uid<?))",(scope,p["subs"],p["subs"],uid)).fetchone()[0]+1
+    position=db.execute("SELECT COUNT(*) FROM creators WHERE uid LIKE ? AND NOT EXISTS(SELECT 1 FROM admin_bans b WHERE b.uid=creators.uid) AND (subscribers>? OR (subscribers=? AND uid<?))",(scope,p["subs"],p["subs"],uid)).fetchone()[0]+1
     incoming=[]
-    for r in db.execute("SELECT c.id,u.data FROM collabs c JOIN creators u ON u.uid=c.sender WHERE c.receiver=? AND c.status='pending' AND c.created>? ORDER BY c.created DESC LIMIT 50",(uid,now-86400)):
+    for r in db.execute("SELECT c.id,u.data FROM collabs c JOIN creators u ON u.uid=c.sender WHERE c.receiver=? AND c.status='pending' AND c.created>? AND NOT EXISTS(SELECT 1 FROM admin_bans b WHERE b.uid=c.sender) ORDER BY c.created DESC LIMIT 50",(uid,now-86400)):
         incoming.append(dict(id=r["id"],name=json.loads(r["data"])["name"]))
     safe=dict(p)
     safe["vk_profile"]=vk_profile(uid,p.get("vk_profile"))
@@ -1567,13 +1641,13 @@ def public_state(db,uid,p,now,message=""):
     wk=week_start(now)
     weekly=[]
     league=league_snapshot(p)
-    for i,r in enumerate(db.execute("SELECT uid,data,week_views FROM creators WHERE uid LIKE ? AND week_start=? AND week_league=? AND week_views>0 ORDER BY week_views DESC,uid ASC LIMIT 20",(scope,wk,league["id"])),1):
+    for i,r in enumerate(db.execute("SELECT uid,data,week_views FROM creators WHERE uid LIKE ? AND NOT EXISTS(SELECT 1 FROM admin_bans b WHERE b.uid=creators.uid) AND week_start=? AND week_league=? AND week_views>0 ORDER BY week_views DESC,uid ASC LIMIT 20",(scope,wk,league["id"])),1):
         q=json.loads(r["data"])
         weekly.append(dict(id=r["uid"],name=q["name"],views=r["week_views"],mine=r["uid"]==uid,place=i,vip=bool(q.get("vip")),vk_profile=vk_profile(r["uid"],q.get("vk_profile"))))
-    week_place=db.execute("SELECT COUNT(*) FROM creators WHERE uid LIKE ? AND week_start=? AND week_league=? AND (week_views>? OR (week_views=? AND uid<?))",(scope,wk,league["id"],p["week_views"],p["week_views"],uid)).fetchone()[0]+1 if p["week_views"] else None
-    return dict(player=safe,admin=admin_available(uid),admin_auth=ADMIN_AUTH if admin_available(uid) else None,donation=public_donation(db,uid,p),campaigns=public_campaigns(db,uid,p,now),genres=GENRES,formats=[dict(f,energy=energy_cost(p,f),base_energy=f["energy"]) for f in FORMATS],gear=GEAR,stages=STAGES,ads=ADS,
+    week_place=db.execute("SELECT COUNT(*) FROM creators WHERE uid LIKE ? AND NOT EXISTS(SELECT 1 FROM admin_bans b WHERE b.uid=creators.uid) AND week_start=? AND week_league=? AND (week_views>? OR (week_views=? AND uid<?))",(scope,wk,league["id"],p["week_views"],p["week_views"],uid)).fetchone()[0]+1 if p["week_views"] else None
+    return dict(player=safe,admin=admin_available(uid),admin_auth=ADMIN_AUTH if admin_available(uid) else None,donation=public_donation(db,uid,p),campaigns=public_campaigns(db,uid,p,now),support=public_support(db,uid),genres=GENRES,formats=[dict(f,energy=energy_cost(p,f),base_energy=f["energy"]) for f in FORMATS],gear=GEAR,stages=STAGES,ads=ADS,
                 trends=trend(now),ranking=rank,place=position,incoming=incoming,now=now,energy_period=ENERGY_PERIOD,
-                day_end=(int(now//86400)+1)*86400,milestones=MILESTONES,promotion=PROMOTION,version=15,cover_count=COVER_COUNT,notices=p.get("notices",[]),plaques=[dict(a,earned=a["id"] in p.get("plaques_seen",[]) or p["subs"]>=a["minimum"]) for a in PLAQUES],event=public_event(p),message=message,demo=uid.startswith("demo:"),comments=COMMENTS,
+                day_end=(int(now//86400)+1)*86400,milestones=MILESTONES,promotion=PROMOTION,version=16,cover_count=COVER_COUNT,notices=p.get("notices",[]),plaques=[dict(a,earned=a["id"] in p.get("plaques_seen",[]) or p["subs"]>=a["minimum"]) for a in PLAQUES],event=public_event(p),message=message,demo=uid.startswith("demo:"),comments=COMMENTS,
                 publish_wait=max(0,math.ceil(p["last_publish"]+PUBLISH_COOLDOWN-now)),trend_factor=TREND_FACTOR,boost_factor=BOOST_FACTOR,
                 promotion_factor=PROMOTE_FACTOR,battles=public_battles(db,uid,now),weekly=weekly,week_end=wk+604800,week_place=week_place,
                 specialties=[specialty(p,g["id"]) for g in GENRES],team=TEAM,studio_themes=STUDIO_THEMES,studio_rooms=STUDIO_ROOMS,
@@ -1590,6 +1664,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Type",mime)
         self.send_header("Cache-Control","no-store")
         self.send_header("X-Content-Type-Options","nosniff")
+        self.send_header("Referrer-Policy","no-referrer")
         self.send_header("Content-Length",str(len(body)))
         self.end_headers()
         self.wfile.write(body)
@@ -1598,7 +1673,7 @@ class Handler(BaseHTTPRequestHandler):
         if path in ("/","/index.html"):
             self.reply(200,(ROOT/"index.html").read_bytes(),"text/html; charset=utf-8")
         elif path=="/health":
-            self.reply(200,{"ok":True,"game":"blogger","version":15})
+            self.reply(200,{"ok":True,"game":"blogger","version":16})
         else:self.reply(404,{"error":"Не найдено"})
     def do_payment(self):
         try:
@@ -1645,7 +1720,13 @@ class Handler(BaseHTTPRequestHandler):
                         db.rollback();self.reply(409,{"error":str(e)});return
                     db.commit();self.reply(200,result);return
                 if banned(db,uid):
-                    self.reply(403,{"error":"Аккаунт заблокирован."});return
+                    if data.get("action")=="support_submit":
+                        try:msg=support_submit(db,uid,data,now)
+                        except GameError as e:
+                            db.rollback();self.reply(409,{"error":str(e)});return
+                        db.commit()
+                        self.reply(200,dict(blocked=True,support=public_support(db,uid),message=msg));return
+                    self.reply(403,dict(error="Аккаунт заблокирован.",blocked=True,support=public_support(db,uid)));return
                 finalize_tournaments(db,now)
                 p=load_player(db,uid,now)
                 refresh(p,now)
@@ -1659,6 +1740,8 @@ class Handler(BaseHTTPRequestHandler):
                     self.reply(409,{"error":str(e)});return
                 collect_debt(p)
                 save_player(db,uid,p)
+                db.commit()
+                db.execute("BEGIN")
                 result=public_state(db,uid,p,now,msg)
             self.reply(200,result)
         except (sqlite3.Error,OSError):
