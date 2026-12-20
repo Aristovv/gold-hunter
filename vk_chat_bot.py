@@ -21,7 +21,7 @@ LOG = logging.getLogger("blogger-chat")
 API_URL = "https://api.vk.com/method/"
 API_V = "5.199"
 CHAT_MIN = 2_000_000_000
-DONUT_URL = "https://vk.ru/blogger_game?w=donut_payment-244387159&levelId=5063"
+DONUT_URL = "https://vk.cc/d58SY1"
 GAME = "https://vk.ru/app54946097"
 
 
