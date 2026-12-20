@@ -502,6 +502,7 @@ def campaign_action(db,uid,p,data,now):
     if count>=PROMO_ATTEMPTS:return "Слишком много попыток. Попробуй через несколько минут."
     db.execute("""INSERT INTO promo_attempts(uid,started,attempts) VALUES(?,?,?)
                 ON CONFLICT(uid) DO UPDATE SET started=excluded.started,attempts=excluded.attempts""",(uid,start,count+1))
+    ensure_winter_promo(db,now)
     code=campaign_code(data.get("code"))
     row=db.execute("SELECT * FROM campaigns WHERE kind='promo' AND code=?",(code,)).fetchone() if code else None
     if not row or not active_campaign(row,now):return "Промокод недействителен или акция завершена."
@@ -875,6 +876,7 @@ def connect():
 def init_db():
     with connect() as db:
         db.execute("PRAGMA journal_mode=WAL")
+        winter_init_db(db)
         db.execute("CREATE TABLE IF NOT EXISTS creators (uid TEXT PRIMARY KEY, data TEXT NOT NULL, subscribers INTEGER NOT NULL DEFAULT 0)")
         db.execute("CREATE INDEX IF NOT EXISTS creators_rank ON creators(subscribers DESC)")
         db.execute("""CREATE TABLE IF NOT EXISTS donation_orders(id INTEGER PRIMARY KEY AUTOINCREMENT,mode TEXT NOT NULL,order_id TEXT NOT NULL,receiver TEXT NOT NULL,sku TEXT NOT NULL,price INTEGER NOT NULL,state TEXT NOT NULL,created INTEGER NOT NULL,updated INTEGER NOT NULL,reward TEXT NOT NULL,UNIQUE(mode,order_id))""")
@@ -1144,6 +1146,160 @@ def lookup(items, key):
 
 class GameError(Exception): pass
 
+# Limited seasonal event. All snowflake balances and results are isolated
+# from the permanent subscriber ranking and paid purchases.
+from datetime import datetime, timezone, timedelta
+_MSK=timezone(timedelta(hours=3))
+WINTER_START=int(datetime(2026,12,21,tzinfo=_MSK).timestamp())
+WINTER_END=int(datetime(2027,1,11,tzinfo=_MSK).timestamp())
+WINTER_SHOP_END=int(datetime(2027,1,18,tzinfo=_MSK).timestamp())
+WINTER_DAYS=(WINTER_END-WINTER_START)//86400
+WINTER_ITEMS=[
+    dict(id="tree",name="Ледяная ёлка",desc="Эксклюзивная ёлка в студии",icon="🎄",price=65,bit=1),
+    dict(id="lights",name="Северное сияние",desc="Бирюзовая праздничная гирлянда",icon="✨",price=90,bit=2),
+    dict(id="frost",name="Морозное окно",desc="Снег и ледяные узоры за окном",icon="❄️",price=120,bit=4),
+]
+WINTER_TITLES={g["id"]:[
+    "Мой новогодний выпуск: "+g["name"].lower(),
+    "Зимний челлендж — получилось ли?",
+    "Последний выпуск в этом году"
+] for g in GENRES}
+WINTER_AWARDS=[dict(name="Первый снег",score=50),dict(name="Зимняя звезда",score=150),dict(name="Легенда зимы",score=300)]
+
+def winter_active(now):
+    return WINTER_START<=now<WINTER_END
+
+def winter_ideas(now):
+    return IDEAS+([dict(id="winter",name="Зимний выпуск",desc="+8 снежинок за ролик (первые 8 видео за день)")] if winter_active(now) else [])
+
+def winter_init_db(db):
+    db.execute("""CREATE TABLE IF NOT EXISTS winter_progress(uid TEXT PRIMARY KEY,snow INTEGER NOT NULL DEFAULT 0,score INTEGER NOT NULL DEFAULT 0,owned INTEGER NOT NULL DEFAULT 0,equipped INTEGER NOT NULL DEFAULT 0)""")
+    db.execute("""CREATE INDEX IF NOT EXISTS winter_score ON winter_progress(score DESC,uid)""")
+    db.execute("""CREATE TABLE IF NOT EXISTS winter_days(uid TEXT NOT NULL,day INTEGER NOT NULL,pubs INTEGER NOT NULL DEFAULT 0,gift INTEGER NOT NULL DEFAULT 0,task INTEGER NOT NULL DEFAULT 0,PRIMARY KEY(uid,day))""")
+    db.execute("""CREATE TABLE IF NOT EXISTS winter_results(uid TEXT PRIMARY KEY,scope TEXT NOT NULL,place INTEGER NOT NULL,name TEXT NOT NULL,score INTEGER NOT NULL,reward INTEGER NOT NULL,claimed INTEGER NOT NULL DEFAULT 0)""")
+    db.execute("""CREATE TABLE IF NOT EXISTS winter_meta(id INTEGER PRIMARY KEY CHECK(id=1))""")
+
+def winter_day(now):
+    return int((now-WINTER_START)//86400)
+
+def winter_progress(db,uid):
+    db.execute("INSERT OR IGNORE INTO winter_progress(uid) VALUES(?)",(uid,))
+    return db.execute("SELECT * FROM winter_progress WHERE uid=?",(uid,)).fetchone()
+
+def winter_today(db,uid,now):
+    day=winter_day(now)
+    db.execute("INSERT OR IGNORE INTO winter_days(uid,day) VALUES(?,?)",(uid,day))
+    return db.execute("SELECT * FROM winter_days WHERE uid=? AND day=?",(uid,day)).fetchone()
+
+def winter_credit(db,uid,amount):
+    winter_progress(db,uid)
+    db.execute("UPDATE winter_progress SET snow=snow+?,score=score+? WHERE uid=?",(amount,amount,uid))
+
+def winter_publish(db,uid,p,idea,now):
+    if not winter_active(now):return 0
+    day=winter_today(db,uid,now)
+    if day["pubs"]>=8:return 0
+    db.execute("UPDATE winter_days SET pubs=pubs+1 WHERE uid=? AND day=?",(uid,day["day"]))
+    amount=8 if idea=="winter" else 4
+    winter_credit(db,uid,amount)
+    return amount
+
+def ensure_winter_promo(db,now):
+    if winter_active(now):
+        db.execute("""INSERT OR IGNORE INTO campaigns(kind,code,title,body,cash,energy,scaled,max_claims,audience,created,expires,active,claims)
+                      VALUES('promo','NEWYEAR2027','Новогодний подарок','Счастливого Нового года!',1000,0,1,0,'all',?,?,1,0)""",(WINTER_START,WINTER_END))
+
+def finalize_winter(db,now):
+    if now<WINTER_END or db.execute("SELECT 1 FROM winter_meta WHERE id=1").fetchone():return
+    rows=db.execute("""SELECT w.uid,w.score,c.data,c.subscribers FROM winter_progress w
+        JOIN creators c ON c.uid=w.uid WHERE w.score>0
+        AND NOT EXISTS(SELECT 1 FROM admin_bans b WHERE b.uid=w.uid)
+        ORDER BY w.score DESC,w.uid ASC""")
+    places={}
+    for row in rows:
+        scope=row["uid"].split(":")[0]
+        place=places.get(scope,0)+1;places[scope]=place
+        if place>20:continue
+        reward=([1500,1000,600][place-1]+min(50000,max(0,row["subscribers"])//(25*place))) if place<=3 else 0
+        db.execute("INSERT INTO winter_results(uid,scope,place,name,score,reward) VALUES(?,?,?,?,?,?)",
+                   (row["uid"],scope,place,json.loads(row["data"])["name"],row["score"],reward))
+    db.execute("INSERT INTO winter_meta(id) VALUES(1)")
+
+def winter_action(db,uid,p,data,now):
+    cmd=data["action"]
+    if cmd=="winter_rank_claim":
+        finalize_winter(db,now)
+        r=db.execute("SELECT * FROM winter_results WHERE uid=?",(uid,)).fetchone()
+        if not r or not r["reward"] or r["claimed"]:raise GameError("Награда рейтинга недоступна.")
+        db.execute("UPDATE winter_results SET claimed=1 WHERE uid=?",(uid,))
+        p["cash"]+=r["reward"]
+        return "Получена награда зимнего рейтинга!"
+    if cmd in ("winter_gift","winter_task"):
+        if not winter_active(now):raise GameError("Зимнее событие завершено.")
+        day=winter_today(db,uid,now)
+        if cmd=="winter_gift":
+            if day["gift"]:raise GameError("Сегодняшний подарок уже получен.")
+            db.execute("UPDATE winter_days SET gift=1 WHERE uid=? AND day=?",(uid,day["day"]))
+            winter_credit(db,uid,15)
+            p["cash"]+=120+min(5000,max(0,p["subs"])//100)
+            return "Праздничный подарок: +15 снежинок и игровые ₽!"
+        if day["pubs"]<3 or day["task"]:raise GameError("Задание ещё не выполнено или награда уже получена.")
+        db.execute("UPDATE winter_days SET task=1 WHERE uid=? AND day=?",(uid,day["day"]))
+        winter_credit(db,uid,12)
+        return "Зимнее задание выполнено: +12 снежинок!"
+    if cmd in ("winter_buy","winter_equip"):
+        item=lookup(WINTER_ITEMS,data.get("item"))
+        if not item:raise GameError("Предмет не найден.")
+        r=winter_progress(db,uid);bit=item["bit"]
+        if cmd=="winter_buy":
+            if not WINTER_START<=now<WINTER_SHOP_END:raise GameError("Зимний магазин закрыт.")
+            if r["owned"]&bit or r["snow"]<item["price"]:raise GameError("Предмет уже получен или не хватает снежинок.")
+            db.execute("UPDATE winter_progress SET snow=snow-?,owned=owned|?,equipped=equipped|? WHERE uid=?",(item["price"],bit,bit,uid))
+            return "Украшение получено и установлено!"
+        if not r["owned"]&bit:raise GameError("Сначала получи украшение.")
+        db.execute("UPDATE winter_progress SET equipped=? WHERE uid=?",(r["equipped"]^bit,uid))
+        return "Оформление студии обновлено."
+    raise GameError("Неизвестное действие.")
+
+def public_winter(db,uid,p,now):
+    if now<WINTER_START:return None
+    r=db.execute("SELECT * FROM winter_progress WHERE uid=?",(uid,)).fetchone()
+    active=winter_active(now)
+    shop=now<WINTER_SHOP_END
+    if not active and not r:return None
+    snow,score,owned,equipped=(r[k] for k in ("snow","score","owned","equipped")) if r else (0,0,0,0)
+    days={d["day"]:d for d in db.execute("SELECT * FROM winter_days WHERE uid=?",(uid,))}
+    day=winter_day(now);today=days.get(day)
+    scope=uid.split(":")[0]
+    ranking=[]
+    if active:
+        rows=db.execute("""SELECT w.uid,w.score,c.data FROM winter_progress w JOIN creators c ON c.uid=w.uid
+          WHERE w.uid LIKE ? AND w.score>0 AND NOT EXISTS(SELECT 1 FROM admin_bans b WHERE b.uid=w.uid)
+          ORDER BY w.score DESC,w.uid ASC LIMIT 20""",(scope+":%",))
+        for i,row in enumerate(rows,1):
+            ranking.append(dict(place=i,name=json.loads(row["data"])["name"],score=row["score"],mine=row["uid"]==uid))
+        place=(db.execute("""SELECT COUNT(*) FROM winter_progress w JOIN creators c ON c.uid=w.uid WHERE w.uid LIKE ?
+                   AND NOT EXISTS(SELECT 1 FROM admin_bans b WHERE b.uid=w.uid)
+                   AND (w.score>? OR (w.score=? AND w.uid<?))""",(scope+":%",score,score,uid)).fetchone()[0]+1) if score else None
+        result=None
+    else:
+        for row in db.execute("SELECT * FROM winter_results WHERE scope=? ORDER BY place",(scope,)):
+            ranking.append(dict(place=row["place"],name=row["name"],score=row["score"],mine=row["uid"]==uid))
+        rr=db.execute("SELECT place,reward,claimed FROM winter_results WHERE uid=?",(uid,)).fetchone()
+        result=dict(rr) if rr else None
+        place=result["place"] if result else None
+    gifts=sum(d["gift"] for d in days.values())
+    promo=db.execute("SELECT * FROM campaigns WHERE code='NEWYEAR2027'").fetchone() if active and uid.startswith("vk:") else None
+    return dict(active=active,shop_open=shop,start=WINTER_START,end=WINTER_END,shop_end=WINTER_SHOP_END,day=day,
+        snow=snow,score=score,place=place,ranking=ranking,result=result,
+        calendar=["claimed" if days.get(i) and days[i]["gift"] else "today" if active and i==day else "missed" if i<day else "future" for i in range(WINTER_DAYS)],
+        pubs=today["pubs"] if today else 0,gift_claimed=bool(today and today["gift"]),task_claimed=bool(today and today["task"]),
+        gift_cash=120+min(5000,max(0,p["subs"])//100),
+        items=[dict({k:v for k,v in x.items() if k!="bit"},owned=bool(owned&x["bit"]),equipped=bool(equipped&x["bit"])) for x in WINTER_ITEMS],
+        achievements=[dict(a,earned=score>=a["score"]) for a in WINTER_AWARDS]+[dict(name="Семь зимних дней",days=7,earned=gifts>=7)],
+        gift_days=gifts,titles=WINTER_TITLES if active else {},promo_code="NEWYEAR2027" if promo and active_campaign(promo,now) else None)
+
+
 BATTLE_PERIOD=86400
 BATTLE_MIN_SUBS=100
 BATTLE_MAX_RATIO=3
@@ -1343,6 +1499,7 @@ def action(db,uid,p,data,now):
     cmd=data.get("action","state")
     day=int(now//86400)
     if cmd=="state": return ""
+    if isinstance(cmd,str) and cmd.startswith("winter_"):return winter_action(db,uid,p,data,now)
     if cmd=="support_submit":return support_submit(db,uid,data,now)
     if cmd in ("promo_redeem","gift_claim"):return campaign_action(db,uid,p,data,now)
     if cmd=="season_claim":return season_claim(db,uid,p,data,now)
@@ -1389,7 +1546,7 @@ def action(db,uid,p,data,now):
         g=lookup(GENRES,data.get("genre"))
         f=lookup(FORMATS,data.get("format"))
         if not g or not f: raise GameError("Выбери жанр и формат.")
-        idea=lookup(IDEAS,data.get("idea","classic"))
+        idea=lookup(winter_ideas(now),data.get("idea","classic"))
         style=lookup(STYLES,data.get("style","natural"))
         if not idea or not style:raise GameError("Выбери идею и подачу.")
         sid=data.get("series_id","")
@@ -1415,7 +1572,8 @@ def action(db,uid,p,data,now):
         target=min(MAX_VIEWS,max(8,round(target*(1+min(.10,bonus)))))
         recent=[v for v in p["posts"] if v["genre"]==g["id"]]
         recent_titles={v["title"] for v in recent[:9]}
-        ideas=[t for t in g["titles"] if t not in recent_titles] or g["titles"]
+        titles=WINTER_TITLES[g["id"]] if idea["id"]=="winter" else g["titles"]
+        ideas=[t for t in titles if t not in recent_titles] or titles
         # Choose an illustration unused in the last four publications of this genre.
         recent_covers={cover_variant(v) for v in recent[:COVER_COUNT-1]}
         free_covers=[i for i in range(COVER_COUNT) if i not in recent_covers]
@@ -1451,7 +1609,8 @@ def action(db,uid,p,data,now):
         elif p["studio_boost"]>0:p["studio_boost"]-=1
         refresh(p,now)
         register_battle_entry(db,uid,v,now)
-        return "Ролик опубликован!"
+        snow=winter_publish(db,uid,p,idea["id"],now)
+        return "Ролик опубликован!"+(f" +{snow} снежинок." if snow else "")
     if cmd in ("event","skip_event"):
         current=p["studio_event"]
         if not current or data.get("item")!=current["id"]:
@@ -1648,11 +1807,11 @@ def public_state(db,uid,p,now,message=""):
     week_place=db.execute("SELECT COUNT(*) FROM creators WHERE uid LIKE ? AND NOT EXISTS(SELECT 1 FROM admin_bans b WHERE b.uid=creators.uid) AND week_start=? AND week_league=? AND (week_views>? OR (week_views=? AND uid<?))",(scope,wk,league["id"],p["week_views"],p["week_views"],uid)).fetchone()[0]+1 if p["week_views"] else None
     return dict(player=safe,admin=admin_available(uid),admin_auth=ADMIN_AUTH if admin_available(uid) else None,donation=public_donation(db,uid,p),campaigns=public_campaigns(db,uid,p,now),support=public_support(db,uid),genres=GENRES,formats=[dict(f,energy=energy_cost(p,f),base_energy=f["energy"]) for f in FORMATS],gear=GEAR,stages=STAGES,ads=ADS,
                 trends=trend(now),ranking=rank,place=position,incoming=incoming,now=now,energy_period=ENERGY_PERIOD,
-                day_end=(int(now//86400)+1)*86400,milestones=MILESTONES,promotion=PROMOTION,version=16,cover_count=COVER_COUNT,notices=p.get("notices",[]),plaques=[dict(a,earned=a["id"] in p.get("plaques_seen",[]) or p["subs"]>=a["minimum"]) for a in PLAQUES],event=public_event(p),message=message,demo=uid.startswith("demo:"),comments=COMMENTS,
+                day_end=(int(now//86400)+1)*86400,milestones=MILESTONES,promotion=PROMOTION,version=17,cover_count=COVER_COUNT,notices=p.get("notices",[]),plaques=[dict(a,earned=a["id"] in p.get("plaques_seen",[]) or p["subs"]>=a["minimum"]) for a in PLAQUES],event=public_event(p),message=message,demo=uid.startswith("demo:"),comments=COMMENTS,
                 publish_wait=max(0,math.ceil(p["last_publish"]+PUBLISH_COOLDOWN-now)),trend_factor=TREND_FACTOR,boost_factor=BOOST_FACTOR,
                 promotion_factor=PROMOTE_FACTOR,battles=public_battles(db,uid,now),weekly=weekly,week_end=wk+604800,week_place=week_place,
                 specialties=[specialty(p,g["id"]) for g in GENRES],team=TEAM,studio_themes=STUDIO_THEMES,studio_rooms=STUDIO_ROOMS,
-                ideas=IDEAS,styles=STYLES,series_catalog=SERIES,decor_items=DECOR,season=public_season(db,uid,p,now),brand=public_brand(p,now),tournament=public_tournament(db,uid,now,p),weekly_goal=public_weekly_goal(db,uid,p,now))
+                winter=public_winter(db,uid,p,now),ideas=winter_ideas(now),styles=STYLES,series_catalog=SERIES,decor_items=DECOR,season=public_season(db,uid,p,now),brand=public_brand(p,now),tournament=public_tournament(db,uid,now,p),weekly_goal=public_weekly_goal(db,uid,p,now))
 
 class Handler(BaseHTTPRequestHandler):
     def log_message(self, fmt,*args):
@@ -1690,7 +1849,7 @@ class Handler(BaseHTTPRequestHandler):
         if path in ("/","/index.html"):
             self.reply(200,(ROOT/"index.html").read_bytes(),"text/html; charset=utf-8")
         elif path=="/health":
-            self.reply(200,{"ok":True,"game":"blogger","version":16})
+            self.reply(200,{"ok":True,"game":"blogger","version":17})
         else:self.reply(404,{"error":"Не найдено"})
     def do_payment(self):
         try:
@@ -1745,6 +1904,8 @@ class Handler(BaseHTTPRequestHandler):
                         self.reply(200,dict(blocked=True,support=public_support(db,uid),message=msg));return
                     self.reply(403,dict(error="Аккаунт заблокирован.",blocked=True,support=public_support(db,uid)));return
                 finalize_tournaments(db,now)
+                ensure_winter_promo(db,now)
+                finalize_winter(db,now)
                 p=load_player(db,uid,now)
                 refresh(p,now)
                 collect_debt(p)
