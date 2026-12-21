@@ -267,6 +267,8 @@ PROFILE_ITEMS=[
     dict(id="title_winter_author",slot="title",name="Зимний автор",desc="Награда бесплатного пропуска",price=None),
     dict(id="title_winter_legend",slot="title",name="Легенда зимы",desc="Награда премиального пропуска",price=None),
 ]
+for slot,names in (("frame",["Король блогеров","Ледяная звезда","Огненный талант","Фиолетовая звезда","Новогодний финалист"]),("nick",["Золотой ник","Серебряный ник","Медный ник","Фиолетовый ник"]),("title",["Легенда первого сезона","Звезда сезона","Элита блогеров"])):
+    PROFILE_ITEMS.extend(dict(id=slot+"_contest_"+str(i),slot=slot,name=name,desc="Эксклюзивная награда конкурса",price=None) for i,name in enumerate(names))
 PASS_SKU="pass_winter_2027"
 DONATE_CATALOG.extend([dict(id=i["id"],name=i["name"],desc=i["desc"],price=i["price"],
     decor=[],vip=False,cash=0,color="#78d8e6",profile_slot=i["slot"]) for i in PROFILE_ITEMS if i["price"] is not None])
@@ -770,7 +772,7 @@ def admin_action(db,uid,data,now):
         hay=" ".join([r["uid"],q["name"],info.get("first_name",""),info.get("last_name","")]).casefold()
         if query.casefold() not in hay:continue
         if page*20<=total<(page+1)*20:
-            users.append(dict(id=r["uid"],name=q["name"],profile=info,cash=q["cash"],subs=q["subs"],energy=q["energy"],videos=q["count"],vip=bool(q.get("vip")),banned=bool(r["banned"]),donation_owned=q.get("donation_owned",[])))
+            users.append(dict(id=r["uid"],name=q["name"],profile=info,cash=q["cash"],subs=q["subs"],energy=q["energy"],videos=q["count"],vip=contest_vip(q),banned=bool(r["banned"]),donation_owned=q.get("donation_owned",[])))
         total+=1
     counts=db.execute("SELECT COUNT(*),COALESCE(SUM(price),0) FROM donation_orders WHERE mode='live' AND state='paid'").fetchone()
     return dict(users=users,total=total,page=page,query=query,campaigns=admin_campaigns(db,now),support=admin_support(db),players=db.execute("SELECT COUNT(*) FROM creators WHERE uid LIKE 'vk:%'").fetchone()[0],
@@ -813,7 +815,7 @@ def public_season(db,uid,p,now):
     leaders=[]
     for i,r in enumerate(db.execute("SELECT s.uid,s.points,c.data FROM season_scores s JOIN creators c ON c.uid=s.uid WHERE s.season=? AND s.league=? AND s.uid LIKE ? AND NOT EXISTS(SELECT 1 FROM admin_bans b WHERE b.uid=s.uid) AND s.points>0 ORDER BY s.points DESC,s.uid LIMIT 20",(sid,league["id"],scope)),1):
         q=json.loads(r["data"])
-        leaders.append(dict(id=r["uid"],name=q["name"],points=r["points"],views=r["points"],mine=r["uid"]==uid,place=i,vip=bool(q.get("vip")),appearance=public_appearance(q),vk_profile=vk_profile(r["uid"],q.get("vk_profile"))))
+        leaders.append(dict(id=r["uid"],name=q["name"],points=r["points"],views=r["points"],mine=r["uid"]==uid,place=i,vip=contest_vip(q),appearance=public_appearance(q),vk_profile=vk_profile(r["uid"],q.get("vk_profile"))))
     points=row["points"] if row else 0
     claimed=row["claimed"] if row else 0
     goals=[dict(item=f"{sid}:{i}",target=t,reward=season_reward(league,i),claimed=bool(claimed&(1<<i)),exclusive=i==2) for i,t in enumerate(SEASON_GOALS)]
@@ -1027,10 +1029,61 @@ def connect():
     conn.row_factory = sqlite3.Row
     return conn
 
+CONTEST_END=1799614800
+CONTEST_PRIZES=[100000,50000,25000,15000,15000,5000,5000,5000,5000,5000]
+CONTEST_VIP=[30,21,14,7,7,3,3,3,3,3]
+def contest_init(db):
+    db.execute("CREATE TABLE IF NOT EXISTS contest_meta(id INTEGER PRIMARY KEY, started INTEGER NOT NULL, done INTEGER NOT NULL DEFAULT 0)")
+    db.execute("CREATE TABLE IF NOT EXISTS contest_scores(uid TEXT PRIMARY KEY, views INTEGER NOT NULL DEFAULT 0, subs INTEGER NOT NULL DEFAULT 0, pubs INTEGER NOT NULL DEFAULT 0, days INTEGER NOT NULL DEFAULT 0, last_day INTEGER NOT NULL DEFAULT -1, refs INTEGER NOT NULL DEFAULT 0, active_refs INTEGER NOT NULL DEFAULT 0, score INTEGER NOT NULL DEFAULT 0, place INTEGER NOT NULL DEFAULT 0)")
+    db.execute("INSERT OR IGNORE INTO contest_meta(id,started) VALUES(1,?)",(int(time.time()),))
+def contest_vip(p):
+    return bool(p.get("vip") or p.get("contest_vip_until",0)>time.time())
+def contest_refs(db,uid):
+    if not uid.startswith("vk:"):return
+    started=db.execute("SELECT started FROM contest_meta WHERE id=1").fetchone()[0]
+    cols=db.execute("PRAGMA table_info(referral_rewards)").fetchall()
+    if len(cols)<4:return
+    stamp='"'+cols[3]["name"].replace('"','""')+'"'
+    refs=db.execute("SELECT COUNT(*) FROM referral_rewards WHERE uid=? AND reward_key LIKE 'join:vk:%' AND "+stamp+">=? AND "+stamp+"<?",(uid,started,CONTEST_END)).fetchone()[0]
+    active=db.execute("SELECT COUNT(*) FROM referral_rewards WHERE uid=? AND reward_key LIKE 'friend:vk:%:100' AND "+stamp+">=? AND "+stamp+"<?",(uid,started,CONTEST_END)).fetchone()[0]
+    db.execute("INSERT OR IGNORE INTO contest_scores(uid) VALUES(?)",(uid,))
+    db.execute("UPDATE contest_scores SET refs=?,active_refs=? WHERE uid=?",(refs,active,uid))
+    db.execute("UPDATE contest_scores SET score=(views/1000)*20+(subs/100)*50+pubs*10+days*25+refs*100+active_refs*200 WHERE uid=?",(uid,))
+def contest_tick(db,uid,p,before,now):
+    if not uid.startswith("vk:") or now>=CONTEST_END:return
+    db.execute("INSERT OR IGNORE INTO contest_scores(uid) VALUES(?)",(uid,))
+    day=int((now+10800)//86400)
+    delta=[max(0,int(p.get(k,0))-int(before.get(k,0))) for k in ("views","subs","count")]
+    db.execute("UPDATE contest_scores SET views=views+?,subs=subs+?,pubs=pubs+?,days=days+(last_day<>?),last_day=? WHERE uid=?",(*delta,day,day,uid))
+    contest_refs(db,uid)
+    row=db.execute("SELECT inviter FROM referral_links WHERE invited=?",(uid,)).fetchone()
+    if row:contest_refs(db,row[0])
+def contest_rows(db):
+    return db.execute("SELECT s.*,c.data FROM contest_scores s JOIN creators c ON c.uid=s.uid WHERE s.score>0 AND NOT EXISTS(SELECT 1 FROM admin_bans b WHERE b.uid=s.uid) ORDER BY s.score DESC,s.uid LIMIT 100").fetchall()
+def contest_finalize(db,now):
+    if now<CONTEST_END or db.execute("SELECT done FROM contest_meta WHERE id=1").fetchone()[0]:return
+    for i,r in enumerate(contest_rows(db)[:10],1):
+        p=load_player(db,r["uid"],now)
+        p["cash"]+=CONTEST_PRIZES[i-1]
+        p["contest_vip_until"]=max(now,p.get("contest_vip_until",0))+86400*CONTEST_VIP[i-1]
+        g=i-1 if i<=3 else (3 if i<=5 else 4)
+        items=["frame_contest_"+str(g)]
+        if g<4:items.append("nick_contest_"+str(g))
+        if g<3:items.append("title_contest_"+str(g))
+        p["contest_owned"]=sorted(set(p.get("contest_owned",[])+items))
+        save_player(db,r["uid"],p)
+        db.execute("UPDATE contest_scores SET place=? WHERE uid=?",(i,r["uid"]))
+    db.execute("UPDATE contest_meta SET done=1 WHERE id=1")
+def public_contest(db,uid,now):
+    rows=contest_rows(db)
+    mine=db.execute("SELECT * FROM contest_scores WHERE uid=?",(uid,)).fetchone()
+    return dict(end=CONTEST_END,active=now<CONTEST_END,score=mine["score"] if mine else 0,place=mine["place"] if mine else 0,leaders=[dict(name=json.loads(r["data"])["name"],score=r["score"],mine=r["uid"]==uid,place=i) for i,r in enumerate(rows,1)],prizes=CONTEST_PRIZES,vip=CONTEST_VIP)
+
 def init_db():
     with connect() as db:
         db.execute("PRAGMA journal_mode=WAL")
         winter_init_db(db)
+        contest_init(db)
         db.execute("CREATE TABLE IF NOT EXISTS creators (uid TEXT PRIMARY KEY, data TEXT NOT NULL, subscribers INTEGER NOT NULL DEFAULT 0)")
         db.execute("CREATE INDEX IF NOT EXISTS creators_rank ON creators(subscribers DESC)")
         db.execute("""CREATE TABLE IF NOT EXISTS donation_orders(id INTEGER PRIMARY KEY AUTOINCREMENT,mode TEXT NOT NULL,order_id TEXT NOT NULL,receiver TEXT NOT NULL,sku TEXT NOT NULL,price INTEGER NOT NULL,state TEXT NOT NULL,created INTEGER NOT NULL,updated INTEGER NOT NULL,reward TEXT NOT NULL,UNIQUE(mode,order_id))""")
@@ -1539,7 +1592,7 @@ def appearance_owned(p):
             if type(level) is int and 1<=level<=PASS_LEVELS:
                 reward=pass_reward(level,premium)
                 if reward.get("profile"):result.add(reward["profile"])
-    return result
+    return result | set(p.get('contest_owned',[]))
 
 def public_appearance(p):
     owned=appearance_owned(p)
@@ -2235,12 +2288,13 @@ def public_state(db,uid,p,now,message=""):
     rank=[]
     for i,r in enumerate(rank_rows,1):
         q=json.loads(r["data"])
-        rank.append(dict(id=r["uid"],name=q["name"],subs=r["subscribers"],mine=r["uid"]==uid,place=i,vip=bool(q.get("vip")),appearance=public_appearance(q),vk_profile=vk_profile(r["uid"],q.get("vk_profile"))))
+        rank.append(dict(id=r["uid"],name=q["name"],subs=r["subscribers"],mine=r["uid"]==uid,place=i,vip=contest_vip(q),appearance=public_appearance(q),vk_profile=vk_profile(r["uid"],q.get("vk_profile"))))
     position=db.execute("SELECT COUNT(*) FROM creators WHERE uid LIKE ? AND NOT EXISTS(SELECT 1 FROM admin_bans b WHERE b.uid=creators.uid) AND (subscribers>? OR (subscribers=? AND uid<?))",(scope,p["subs"],p["subs"],uid)).fetchone()[0]+1
     incoming=[]
     for r in db.execute("SELECT c.id,u.data FROM collabs c JOIN creators u ON u.uid=c.sender WHERE c.receiver=? AND c.status='pending' AND c.created>? AND NOT EXISTS(SELECT 1 FROM admin_bans b WHERE b.uid=c.sender) ORDER BY c.created DESC LIMIT 50",(uid,now-86400)):
         incoming.append(dict(id=r["id"],name=json.loads(r["data"])["name"]))
     safe=dict(p)
+    safe['vip']=contest_vip(p)
     safe["vk_profile"]=vk_profile(uid,p.get("vk_profile"))
     safe["appearance"]=public_appearance(p)
     for key in ("studio_event","last_event_kind","event_day","event_count","brand_contract","brand_day","plaques_seen","notices"):safe.pop(key,None)
@@ -2255,7 +2309,7 @@ def public_state(db,uid,p,now,message=""):
     league=league_snapshot(p)
     for i,r in enumerate(db.execute("SELECT uid,data,week_views FROM creators WHERE uid LIKE ? AND NOT EXISTS(SELECT 1 FROM admin_bans b WHERE b.uid=creators.uid) AND week_start=? AND week_league=? AND week_views>0 ORDER BY week_views DESC,uid ASC LIMIT 20",(scope,wk,league["id"])),1):
         q=json.loads(r["data"])
-        weekly.append(dict(id=r["uid"],name=q["name"],views=r["week_views"],mine=r["uid"]==uid,place=i,vip=bool(q.get("vip")),appearance=public_appearance(q),vk_profile=vk_profile(r["uid"],q.get("vk_profile"))))
+        weekly.append(dict(id=r["uid"],name=q["name"],views=r["week_views"],mine=r["uid"]==uid,place=i,vip=contest_vip(q),appearance=public_appearance(q),vk_profile=vk_profile(r["uid"],q.get("vk_profile"))))
     week_place=db.execute("SELECT COUNT(*) FROM creators WHERE uid LIKE ? AND NOT EXISTS(SELECT 1 FROM admin_bans b WHERE b.uid=creators.uid) AND week_start=? AND week_league=? AND (week_views>? OR (week_views=? AND uid<?))",(scope,wk,league["id"],p["week_views"],p["week_views"],uid)).fetchone()[0]+1 if p["week_views"] else None
     return dict(player=safe,admin=admin_available(uid),admin_auth=ADMIN_AUTH if admin_available(uid) else None,donation=public_donation(db,uid,p,now),campaigns=public_campaigns(db,uid,p,now),support=public_support(db,uid),genres=GENRES,formats=[dict(f,energy=energy_cost(p,f),base_energy=f["energy"]) for f in FORMATS],gear=GEAR,stages=STAGES,ads=ADS,
                 trends=trend(now),ranking=rank,place=position,incoming=incoming,now=now,energy_period=ENERGY_PERIOD,
@@ -2409,8 +2463,10 @@ class Handler(BaseHTTPRequestHandler):
                 finalize_tournaments(db,now)
                 ensure_winter_promo(db,now)
                 finalize_winter(db,now)
+                contest_finalize(db,now)
                 referral_register(db,uid,data,now)
                 p=load_player(db,uid,now)
+                contest_before={k:p.get(k,0) for k in ('views','subs','count')}
                 refresh(p,now)
                 collect_debt(p)
                 sync_vk_profile(uid,p,data.get("vk_profile"))
@@ -2422,10 +2478,12 @@ class Handler(BaseHTTPRequestHandler):
                     self.reply(409,{"error":str(e)});return
                 collect_debt(p)
                 referral_update(db,uid,p,now)
+                contest_tick(db,uid,p,contest_before,now)
                 save_player(db,uid,p)
                 db.commit()
                 db.execute("BEGIN")
                 result=public_state(db,uid,p,now,msg)
+                result["contest"]=public_contest(db,uid,now)
                 result["referral"]=referral_state(db,uid)
                 reward_count, reward_total = 0, 0
                 if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='community_like_rewards'").fetchone():
