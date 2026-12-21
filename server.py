@@ -1906,6 +1906,7 @@ def battle_action(db,uid,p,data,now):
         win,draw,loss=battle_prizes(size)
         db.execute("INSERT INTO battles(id,sender,receiver,created,status,prize_win,prize_draw,prize_loss,prize_subs,duration) VALUES(?,?,?,?,?,?,?,?,?,?)",
                    (uuid.uuid4().hex,uid,target,now,"pending",win,draw,loss,size,1800 if data.get("quick") is True else 86400))
+        social_notice(db,target,"Вызов на батл",p["name"]+" приглашает тебя на соревнование.",now)
         return "Вызов отправлен! Ждём согласия соперника."
     if cmd in ("battle_accept","battle_decline","battle_cancel"):
         r=db.execute("SELECT * FROM battles WHERE id=? AND status='pending' AND created>?",(str(data.get("item","")),now-BATTLE_PERIOD)).fetchone()
@@ -2107,11 +2108,13 @@ def social_action(db,uid,p,data,now):
         if db.execute("SELECT COUNT(*) FROM social_friends WHERE a=? OR b=?",(uid,uid)).fetchone()[0]>=100 or db.execute("SELECT COUNT(*) FROM social_friends WHERE a=? OR b=?",(target,target)).fetchone()[0]>=100:
             raise GameError("Лимит друзей и заявок достигнут.")
         db.execute("INSERT INTO social_friends VALUES(?,?,?,?,?)",(a,b,uid,"pending",int(now)))
+        social_notice(db,target,"Новая заявка в друзья",p["name"]+" хочет добавить тебя в друзья.",now)
         return "Заявка отправлена."
     if not row:raise GameError("Заявка недоступна.")
     if cmd=="friend_accept":
         if row["status"]!="pending" or row["sender"]==uid:raise GameError("Нет входящей заявки.")
         db.execute("UPDATE social_friends SET status='accepted' WHERE a=? AND b=?",(a,b))
+        social_notice(db,target,"Новый друг",p["name"]+" принял заявку.",now)
         return "Теперь вы друзья!"
     if cmd=="friend_remove":
         db.execute("DELETE FROM social_friends WHERE a=? AND b=?",(a,b))
@@ -2128,10 +2131,35 @@ def social_action(db,uid,p,data,now):
         gain=min(10,max(0,100-other["energy"]))
         if gain<=0:raise GameError("У друга уже полная энергия.")
         other["energy"]+=gain
+        add_notice(other,"social","Подарок энергии",p["name"]+f" подарил +{gain} энергии.",now)
         db.execute("INSERT INTO social_gifts VALUES(?,?,?)",(uid,target,day))
         save_player(db,target,other)
         return f"Друг получил +{gain} энергии!"
     raise GameError("Неизвестное действие.")
+
+def social_notice(db,target,title,body,now):
+    other=load_player(db,target,now)
+    add_notice(other,"social",title,body,now)
+    save_player(db,target,other)
+
+def social_extra(db,uid,now):
+    history=[]
+    for row in db.execute("SELECT * FROM collabs WHERE sender=? OR receiver=? ORDER BY created DESC LIMIT 50",(uid,uid)):
+        other=row["receiver"] if row["sender"]==uid else row["sender"]
+        q=db.execute("SELECT data FROM creators WHERE uid=?",(other,)).fetchone()
+        if not q or banned(db,other):continue
+        status=row["status"]
+        if status=="pending" and row["created"]<=now-86400:status="expired"
+        history.append(dict(name=json.loads(q["data"])["name"],status=status,at=row["created"]))
+    leaders=[]
+    profiles={}
+    for row in db.execute("SELECT uid,data FROM creators WHERE uid LIKE ? AND NOT EXISTS(SELECT 1 FROM admin_bans b WHERE b.uid=creators.uid)",(uid.split(":")[0]+":%",)):
+        q=json.loads(row["data"])
+        item=dict(id=row["uid"],name=q["name"],subs=q["subs"],views=q.get("views",0),videos=q.get("count",0),wins=q.get("battle_wins",0),played=q.get("battles_played",0))
+        if item["played"]:leaders.append(item)
+        profiles[row["uid"]]=item
+    leaders.sort(key=lambda x:(-x["wins"],-x["played"],x["id"]))
+    return dict(history=history,leaders=leaders[:50],profiles=profiles)
 
 def social_state(db,uid,now):
     result=[]
@@ -2353,6 +2381,7 @@ def action(db,uid,p,data,now):
         if db.execute("SELECT 1 FROM collabs WHERE status='pending' AND ((sender=? AND receiver=?) OR (sender=? AND receiver=?)) AND created>?",(uid,target,target,uid,now-86400)).fetchone():
             raise GameError("Приглашение уже существует.")
         db.execute("INSERT INTO collabs VALUES(?,?,?,?,?)",(uuid.uuid4().hex,uid,target,int(now),"pending"))
+        social_notice(db,target,"Коллаборация",p["name"]+" предлагает совместный проект.",now)
         return "Приглашение отправлено."
     if cmd in ("accept","decline"):
         r=db.execute("SELECT * FROM collabs WHERE id=? AND receiver=? AND status='pending' AND created>?",(str(data.get("item","")),uid,now-86400)).fetchone()
@@ -2643,6 +2672,7 @@ class Handler(BaseHTTPRequestHandler):
                 result["contest"]=public_contest(db,uid,now)
                 result["referral"]=referral_state(db,uid)
                 result["social"]=social_state(db,uid,now)
+                result["social"].update(social_extra(db,uid,now))
                 reward_count, reward_total = 0, 0
                 if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='community_like_rewards'").fetchone():
                     rewards = db.execute("SELECT COUNT(*), COALESCE(SUM(amount),0) FROM community_like_rewards WHERE uid=? AND owner_id=?", (uid,-244387159)).fetchone()
