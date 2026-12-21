@@ -239,6 +239,8 @@ PAYMENT_MODE=os.environ.get("BLOGGER_PAYMENT_MODE","off")
 PAYMENT_TEST_IDS=vk_ids(os.environ.get("BLOGGER_PAYMENT_TEST_IDS",""))|ADMIN_IDS
 
 DONATE_CATALOG=[
+    dict(id="vip_week",name="VIP на 7 дней",desc="VIP-значок на 7 дней. Действует с момента покупки.",price=49,decor=[],vip=False,cash=0,vip_days=7,vip_repeat=True,color="#9b78e9"),
+    dict(id="vip_month",name="VIP на 30 дней",desc="VIP-значок на 30 дней. Сроки покупок складываются.",price=149,decor=[],vip=False,cash=0,vip_days=30,vip_repeat=True,color="#9b78e9"),
     dict(id="income_pack_50",name="Доход ×2 на 50 роликов",desc="Удваивает RPM следующих публикаций, без бонуса просмотров.",price=249,decor=[],vip=False,cash=0,income_units=50,color="#65d3ce"),
     dict(id="income_pack_15",name="Доход ×2 на 15 роликов",desc="Удваивает RPM следующих публикаций, без бонуса просмотров.",price=99,decor=[],vip=False,cash=0,income_units=15,color="#65d3ce"),
     dict(id="income_pack_5",name="Доход ×2 на 5 роликов",desc="Удваивает RPM следующих публикаций, без бонуса просмотров.",price=39,decor=[],vip=False,cash=0,income_units=5,color="#65d3ce"),
@@ -359,7 +361,7 @@ def payment_mode(uid):
     return "off"
 
 def purchase_owned(p,item):
-    return not item.get("energy_units") and not item.get("income_units") and (not item["cash"] or item.get("bundle")) and item["id"] in p.get("donation_owned",[])
+    return not item.get("vip_repeat") and not item.get("energy_units") and not item.get("income_units") and (not item["cash"] or item.get("bundle")) and item["id"] in p.get("donation_owned",[])
 
 def collect_debt(p):
     debt=p.get("donation_debt",0)
@@ -421,7 +423,9 @@ def payment_callback(db,fields,now):
             if reward.get("income_units"):p["paid_income_units"]=p.get("paid_income_units",0)-reward["income_units"]
             if reward.get("energy_units"):
                 p["paid_energy_units"]=p.get("paid_energy_units",0)-reward["energy_units"]
-            if (not reward["cash"] or reward.get("bundle")) and not reward.get("energy_units") and not reward.get("income_units"):
+            if reward.get("vip_repeat"):
+                p.get("paid_vip_terms",{}).pop("order:"+str(receipt["id"]),None)
+            if not reward.get("vip_repeat") and (not reward["cash"] or reward.get("bundle")) and not reward.get("energy_units") and not reward.get("income_units"):
                 p.get("paid_vip_terms",{}).pop(receipt["sku"],None)
                 p["donation_owned"]=[x for x in p.get("donation_owned",[]) if x!=receipt["sku"]]
                 if reward["vip"]:p["vip"]=False
@@ -441,14 +445,17 @@ def payment_callback(db,fields,now):
     if not db.execute("SELECT 1 FROM creators WHERE uid=?",(uid,)).fetchone() or banned(db,uid):return payment_error(22,"User unavailable")
     p=load_player(db,uid,now);career_init(p);refresh(p,now)
     if purchase_owned(p,item):return payment_error(21,"Already owned")
-    reward=dict(cash=item["cash"],decor=item["decor"],vip=item["vip"],bundle=bool(item.get("bundle")),vip_days=item.get("vip_days",0),energy_units=item.get("energy_units",0),income_units=item.get("income_units",0))
+    reward=dict(cash=item["cash"],decor=item["decor"],vip=item["vip"],bundle=bool(item.get("bundle")),vip_days=item.get("vip_days",0),energy_units=item.get("energy_units",0),income_units=item.get("income_units",0),vip_repeat=bool(item.get("vip_repeat")))
     cursor=db.execute("INSERT INTO donation_orders(mode,order_id,receiver,sku,price,state,created,updated,reward) VALUES(?,?,?,?,?,'paid',?,?,?)",
                       (mode,order,uid,sku,item["price"],int(now),int(now),json.dumps(reward)))
     if mode=="live":
         if item["cash"]:p["cash"]+=item["cash"];collect_debt(p)
         if item.get("income_units"):p["paid_income_units"]=p.get("paid_income_units",0)+item["income_units"]
         if item.get("energy_units"):p["paid_energy_units"]=p.get("paid_energy_units",0)+item["energy_units"]
-        if (not item["cash"] or item.get("bundle")) and not item.get("energy_units") and not item.get("income_units"):
+        if item.get("vip_repeat"):
+            terms=p.setdefault("paid_vip_terms",{})
+            terms["order:"+str(cursor.lastrowid)]=now+86400*item["vip_days"]
+        if not item.get("vip_repeat") and (not item["cash"] or item.get("bundle")) and not item.get("energy_units") and not item.get("income_units"):
             if item.get("vip_days"):p.setdefault("paid_vip_terms",{})[sku]=now+86400*item["vip_days"]
             p["donation_owned"].append(sku)
             for key in item["decor"]:
