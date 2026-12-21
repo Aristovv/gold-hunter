@@ -628,6 +628,7 @@ header{gap:8px;margin-bottom:16px;min-height:44px}
 }
 </style>
 
+<style>.contest-card{background:linear-gradient(145deg,#193c40,#17232e);border:1px solid #6abcb7;margin:12px 0}.contest-card h2{font-size:19px}.contest-card details{margin-top:12px}.contest-card summary{cursor:pointer;padding:9px 0;font-weight:700}.contest-row{display:flex;justify-content:space-between;gap:8px;padding:8px 0;border-bottom:1px solid #ffffff20}.contest-mine{color:#92f6db}.pf-frame.pf-frame_contest_0{outline:3px solid #ffd66b;box-shadow:0 0 12px #ffd66b}.pf-nick.pf-nick_contest_0{color:#ffd66b;text-shadow:0 0 8px #ffd66b;font-weight:800}.pf-frame.pf-frame_contest_1{outline:3px solid #bcd9ee;box-shadow:0 0 12px #bcd9ee}.pf-nick.pf-nick_contest_1{color:#bcd9ee;text-shadow:0 0 8px #bcd9ee;font-weight:800}.pf-frame.pf-frame_contest_2{outline:3px solid #e9a46c;box-shadow:0 0 12px #e9a46c}.pf-nick.pf-nick_contest_2{color:#e9a46c;text-shadow:0 0 8px #e9a46c;font-weight:800}.pf-frame.pf-frame_contest_3{outline:3px solid #b58aff;box-shadow:0 0 12px #b58aff}.pf-nick.pf-nick_contest_3{color:#b58aff;text-shadow:0 0 8px #b58aff;font-weight:800}.pf-frame.pf-frame_contest_4{outline:3px solid #8be9e5;box-shadow:0 0 12px #8be9e5}.pf-nick.pf-nick_contest_4{color:#8be9e5;text-shadow:0 0 8px #8be9e5;font-weight:800}</style>
 </head>
 <body>
 <div id="winter-ambient" class="winter-ambient hide" aria-hidden="true"></div>
@@ -745,6 +746,9 @@ function showComments(refresh=false){
 const appearanceFrames=new Set(['frame_fire','frame_ice','frame_neon','frame_galaxy','frame_rainbow','frame_snow','frame_ice_crown','frame_aurora']);
 const appearanceNicks=new Set(['nick_teal','nick_pink','nick_cosmic','nick_rainbow','nick_frost','nick_aurora']);
 const appearanceTitles={title_winter_author:'Зимний автор',title_winter_legend:'Легенда зимы'};
+for(let i=0;i<5;i++)appearanceFrames.add('frame_contest_'+i);
+for(let i=0;i<4;i++)appearanceNicks.add('nick_contest_'+i);
+Object.assign(appearanceTitles,{title_contest_0:'Легенда первого сезона',title_contest_1:'Звезда сезона',title_contest_2:'Элита блогеров'});
 function frameClass(a){return appearanceFrames.has(a?.frame)?' pf-frame pf-'+a.frame:''}
 function styledNick(name,a){return appearanceNicks.has(a?.nick)?'<span class="pf-nick pf-'+a.nick+'">'+esc(name)+'</span>':esc(name)}
 function styledTitle(a){return Object.prototype.hasOwnProperty.call(appearanceTitles,a?.title)?'<span class="pf-title">'+appearanceTitles[a.title]+'</span>':''}
@@ -1073,8 +1077,16 @@ function foldSection(title, body){
   return '<details class="game-fold"><summary>'+title+'</summary><div class="game-fold-body">'+body+'</div></details>';
 }
 
+function contestCard(){
+ const c=data?.contest;if(!c)return '';
+ const remaining=Math.max(0,c.end-Math.floor(Date.now()/1000));
+ const time=Math.floor(remaining/86400)+' д. '+Math.floor(remaining%86400/3600)+' ч. '+Math.floor(remaining%3600/60)+' мин.';
+ const rows=c.leaders.slice(0,100).map(r=>'<div class="contest-row'+(r.mine?' contest-mine':'')+'"><b>'+r.place+'. '+esc(r.name)+'</b><span>'+number(r.score)+' оч.</span></div>').join('');
+ const prizes=c.prizes.map((v,i)=>'<div class="contest-row"><b>'+ (i+1)+' место</b><span>'+number(v)+' ₽ · VIP '+c.vip[i]+' д.</span></div>').join('');
+ return '<section class="card contest-card"><h2>🎄 Новогодняя битва блогеров 2027</h2><p>'+ (c.active?'До конца: '+time:'Конкурс завершён')+'</p><div class="big">'+number(c.score)+' оч.</div><small>Твои конкурсные очки</small><p>Призовой фонд: 230 000 игровых ₽</p><details><summary>🏆 Рейтинг участников</summary>'+ (rows||'<p>Пока нет участников</p>')+'</details><details><summary>🎁 Призы и правила</summary>'+prizes+'<p>Рамки для топ-10, цветные ники для топ-5, титулы для топ-3 навсегда.</p><p>Ролик +10, 1000 просмотров +20, 100 подписчиков +50, вход за день +25, приглашение +100, друг достиг 100 подписчиков +200.</p><p>Без ограничений по подписчикам. До 10 января включительно (МСК).</p></details></section>';
+}
 function home(){
- return homeHero()+studioPreview()+'<div class="stats">'+stat('eye','Просмотры',p().views)+stat('heart','Лайки',p().likes)+stat('video','Ролики',p().count)+'</div>'+foldSection('События и сезон',winterHome()+passEntry()+campaignHome())+onboarding()+foldSection('Тренды и бонусы',seasonSummary()+trends()+boostStrip())+'<div class="dashboard"><div>'+foldSection('Контракты, турниры и батлы',brandSummary()+tournamentSummary()+battleSummary()+eventCard())+loginReward()+titleRow('Новые публикации','<button class="link-btn" data-tab="video">Все видео →</button>')+postList(3)+'</div><div>'+foldSection('Задания и цели',milestone()+daily()+weeklyGoalCard())+foldSection('Аналитика канала',reputationCard()+analytics()+chart())+'</div></div>';
+ return homeHero()+contestCard()+studioPreview()+'<div class="stats">'+stat('eye','Просмотры',p().views)+stat('heart','Лайки',p().likes)+stat('video','Ролики',p().count)+'</div>'+foldSection('События и сезон',winterHome()+passEntry()+campaignHome())+onboarding()+foldSection('Тренды и бонусы',seasonSummary()+trends()+boostStrip())+'<div class="dashboard"><div>'+foldSection('Контракты, турниры и батлы',brandSummary()+tournamentSummary()+battleSummary()+eventCard())+loginReward()+titleRow('Новые публикации','<button class="link-btn" data-tab="video">Все видео →</button>')+postList(3)+'</div><div>'+foldSection('Задания и цели',milestone()+daily()+weeklyGoalCard())+foldSection('Аналитика канала',reputationCard()+analytics()+chart())+'</div></div>';
 }
 function content(){return headerTitle('Твой контент','Все публикации и результаты.')+recordAction()+foldSection('Сериалы',seriesPanel())+'<button class="comment-entry-btn" data-action="comments_open">Комментарии аудитории <small>'+number(p().comments)+' →</small></button>'+titleRow('Все публикации','<span class="subtext">'+number(p().count)+' всего</span>')+'<div class="content-grid">'+foldSection('История публикаций',postList(60))+'</div>'}
 function gearPanel(){
@@ -1216,7 +1228,7 @@ function appearanceTile(i,enabled,ownedOnly=false){
  const product=data.donation?.catalog.find(x=>x.id===i.id);
  const chosen=p().appearance?.[i.slot]===i.id;
  const sample=i.slot==='frame'?sampleAvatar(i.id):i.slot==='nick'?'<div class="pf-name-sample">'+styledNick(p().name,{nick:i.id})+'</div>':'<div class="pf-name-sample">'+styledTitle({title:i.id})+'</div>';
- const action=chosen?'<button class="secondary" disabled>Установлено</button>':i.owned?'<button class="secondary" data-action="appearance_equip" data-item="'+esc(i.id)+'">Установить</button>':product?donateButton(product,enabled):'<button class="secondary" data-action="pass_open">В пропуске</button>';
+ const action=chosen?'<button class="secondary" disabled>Установлено</button>':i.owned?'<button class="secondary" data-action="appearance_equip" data-item="'+esc(i.id)+'">Установить</button>':product?donateButton(product,enabled):i.id.includes('_contest_')?'<button class="secondary" disabled>Приз конкурса</button>':'<button class="secondary" data-action="pass_open">В пропуске</button>';
  return '<article class="card pf-tile'+(chosen?' pf-selected':'')+'">'+sample+'<h4>'+esc(i.name)+'</h4><small class="tiny">'+esc(i.desc)+'</small>'+action+'</article>';
 }
 function appearanceGroups(items,enabled,reset=false){
