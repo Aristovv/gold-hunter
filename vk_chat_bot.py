@@ -488,7 +488,89 @@ class Bot:
         self.peer = peer
         LOG.info("Official chat bound")
 
+
+    def reward_like(self, event):
+        import sqlite3
+        import json
+        from contextlib import closing
+
+        obj = event.get("object")
+        if not isinstance(obj, dict):
+            return
+
+        if obj.get("object_type") != "post":
+            return
+
+        if obj.get("object_owner_id") != -int(self.vk.group_id):
+            return
+
+        user = obj.get("liker_id")
+        post = obj.get("object_id")
+
+        if type(user) is not int or user <= 0:
+            return
+        if type(post) is not int or post <= 0:
+            return
+
+        uid = "vk:" + str(user)
+
+        try:
+            with closing(sqlite3.connect(self.db_path, timeout=30)) as db:
+                with db:
+                    db.execute("BEGIN IMMEDIATE")
+
+                    db.execute("""
+                        CREATE TABLE IF NOT EXISTS community_like_rewards (
+                            uid TEXT NOT NULL,
+                            owner_id INTEGER NOT NULL,
+                            post_id INTEGER NOT NULL,
+                            amount INTEGER NOT NULL,
+                            created_at INTEGER NOT NULL,
+                            PRIMARY KEY(uid, owner_id, post_id)
+                        )
+                    """)
+
+                    row = db.execute(
+                        "SELECT data FROM creators WHERE uid=?",
+                        (uid,)
+                    ).fetchone()
+
+                    if not row:
+                        return
+
+                    if db.execute(
+                        "SELECT 1 FROM admin_bans WHERE uid=?",
+                        (uid,)
+                    ).fetchone():
+                        return
+
+                    cur = db.execute(
+                        "INSERT OR IGNORE INTO community_like_rewards VALUES(?,?,?,?,?)",
+                        (uid, -int(self.vk.group_id), post, 500, int(time.time()))
+                    )
+
+                    if cur.rowcount != 1:
+                        return
+
+                    player = json.loads(row[0])
+                    player["cash"] += 500
+
+                    db.execute(
+                        "UPDATE creators SET data=? WHERE uid=?",
+                        (json.dumps(player, ensure_ascii=False), uid)
+                    )
+
+            LOG.info("Community like reward: +500")
+
+        except (sqlite3.Error, ValueError, TypeError, KeyError):
+            LOG.exception("Community like reward failed")
+
     def event(self, event):
+        if isinstance(event, dict) and event.get("type") == "like_add":
+            if event.get("group_id") == self.vk.group_id:
+                self.reward_like(event)
+            return
+
         if not isinstance(event, dict) or event.get("type") != "message_new" or event.get("group_id") != self.vk.group_id:
             return
         obj = event.get("object")

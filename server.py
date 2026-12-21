@@ -237,18 +237,57 @@ PAYMENT_MODE=os.environ.get("BLOGGER_PAYMENT_MODE","off")
 PAYMENT_TEST_IDS=vk_ids(os.environ.get("BLOGGER_PAYMENT_TEST_IDS",""))|ADMIN_IDS
 
 DONATE_CATALOG=[
-    dict(id="vip_forever",name="VIP навсегда",desc="Значок VIP в профиле и рейтинге, эксклюзивная толстовка.",price=15,decor=["vip_hood"],vip=True,cash=0,color="#9b78e9"),
-    dict(id="neon_studio",name="Неоновая студия",desc="Эксклюзивное кресло и постер — только оформление.",price=9,decor=["vip_chair","vip_wall"],vip=False,cash=0,color="#56c4cb"),
-    dict(id="ice_studio",name="Северное сияние",desc="Мятная подсветка и холодный неоновый постер.",price=7,decor=["vip_light","vip_aurora"],vip=False,cash=0,color="#84e0bc"),
-    dict(id="cash_5000",name="5 000 ₽",desc="5 000 игровых рублей на баланс.",price=10,decor=[],vip=False,cash=5000,color="#60c5a5"),
-    dict(id="cash_20000",name="20 000 ₽",desc="20 000 игровых рублей на баланс.",price=29,decor=[],vip=False,cash=20000,color="#60c5a5"),
+    dict(id="vip_forever",name="VIP навсегда",desc="Значок VIP в профиле и рейтинге, эксклюзивная толстовка.",price=99,decor=["vip_hood"],vip=True,cash=0,color="#9b78e9"),
+    dict(id="neon_studio",name="Неоновая студия",desc="Эксклюзивное кресло и постер — только оформление.",price=39,decor=["vip_chair","vip_wall"],vip=False,cash=0,color="#56c4cb"),
+    dict(id="ice_studio",name="Северное сияние",desc="Мятная подсветка и холодный неоновый постер.",price=29,decor=["vip_light","vip_aurora"],vip=False,cash=0,color="#84e0bc"),
+    dict(id="cash_5000",name="5 000 ₽",desc="5 000 игровых рублей на баланс.",price=29,decor=[],vip=False,cash=5000,color="#60c5a5"),
+    dict(id="cash_20000",name="20 000 ₽",desc="20 000 игровых рублей на баланс.",price=89,decor=[],vip=False,cash=20000,color="#60c5a5"),
+    # V20: keep SKUs and rewards stable. New quotes use current prices; existing orders use their stored receipt price. Bonus amounts are included in cash.
+    dict(id="cash_30000",name="30 000 ₽",desc="25 000 игровых рублей + 5 000 бонусом.",price=119,decor=[],vip=False,cash=30000,bonus_cash=5000,color="#65d3ce"),
+    dict(id="cash_50000",name="50 000 ₽",desc="40 000 игровых рублей + 10 000 бонусом.",price=179,decor=[],vip=False,cash=50000,bonus_cash=10000,color="#82ddd2"),
+    dict(id="creator_studio",name="Creator Studio",desc="Фирменная толстовка, кресло, подсветка и постер.",price=99,decor=["creator_hood","creator_chair","creator_light","creator_wall"],vip=False,cash=0,color="#65ded2",collection="creator"),
+    dict(id="winter_studio",name="Зимняя сказка",desc="Праздничная одежда, кресло, подсветка и морозный постер.",price=79,decor=["winter_hood","winter_chair","winter_light","winter_wall"],vip=False,cash=0,color="#b8dfff",collection="winter"),
 ]
+# V21: paid cosmetics have independent immutable SKU and reward IDs.
+PROFILE_ITEMS=[
+    dict(id="frame_fire",slot="frame",name="Пламя",desc="Анимированные языки огня",price=49),
+    dict(id="frame_ice",slot="frame",name="Ледяная",desc="Мерцающие ледяные кристаллы",price=59),
+    dict(id="frame_neon",slot="frame",name="Неоновая",desc="Пульсирующий бирюзовый неон",price=69),
+    dict(id="frame_galaxy",slot="frame",name="Галактика",desc="Звёзды в глубоком космосе",price=89),
+    dict(id="frame_rainbow",slot="frame",name="Радужная",desc="Плавная смена цветов",price=99),
+    dict(id="nick_teal",slot="nick",name="Бирюзовый неон",desc="Жирный шрифт и сияние",price=29),
+    dict(id="nick_pink",slot="nick",name="Розовый неон",desc="Курсив и мягкое сияние",price=29),
+    dict(id="nick_cosmic",slot="nick",name="Космический стиль",desc="Моноширинный шрифт",price=49),
+    dict(id="nick_rainbow",slot="nick",name="Радужный ник",desc="Анимированный градиент",price=79),
+    dict(id="frame_snow",slot="frame",name="Первый снег",desc="Награда бесплатного пропуска",price=None),
+    dict(id="frame_aurora",slot="frame",name="Полярная звезда",desc="Анимированная рамка уровня 30",price=None),
+    dict(id="frame_ice_crown",slot="frame",name="Ледяная корона",desc="Награда премиального пропуска",price=None),
+    dict(id="nick_frost",slot="nick",name="Морозный текст",desc="Светло-голубой шрифт с засечками",price=None),
+    dict(id="nick_aurora",slot="nick",name="Полярное сияние",desc="Анимированный северный градиент",price=None),
+    dict(id="title_winter_author",slot="title",name="Зимний автор",desc="Награда бесплатного пропуска",price=None),
+    dict(id="title_winter_legend",slot="title",name="Легенда зимы",desc="Награда премиального пропуска",price=None),
+]
+PASS_SKU="pass_winter_2027"
+DONATE_CATALOG.extend([dict(id=i["id"],name=i["name"],desc=i["desc"],price=i["price"],
+    decor=[],vip=False,cash=0,color="#78d8e6",profile_slot=i["slot"]) for i in PROFILE_ITEMS if i["price"] is not None])
+DONATE_CATALOG.append(dict(id=PASS_SKU,name="Зимний пропуск",desc="Премиальная дорожка из 30 уровней",price=149,
+    decor=[],vip=False,cash=0,color="#a4e7ed",season_pass=True))
 DECOR.extend([
+    dict(id="pass_winter_wall",slot="wall",name="Постер «Полярная ночь»",color="#99dce9",price=None,followers=0),
+    dict(id="pass_winter_hood",slot="hood",name="Толстовка «Полярный свет»",color="#5596bd",price=None,followers=0),
     dict(id="vip_hood",slot="hood",name="VIP: лаванда",color="#a28ae8",price=None,followers=0),
     dict(id="vip_chair",slot="chair",name="Неоновое кресло",color="#34a5b2",price=None,followers=0),
     dict(id="vip_wall",slot="wall",name="Неоновый постер",color="#72e4de",price=None,followers=0),
     dict(id="vip_light",slot="light",name="Северное сияние",color="#85f0be",price=None,followers=0),
     dict(id="vip_aurora",slot="wall",name="Постер «Аврора»",color="#a9e3f0",price=None,followers=0),
+    dict(id="creator_hood",slot="hood",name="Толстовка «Creator»",color="#1b8c93",price=None,followers=0),
+    dict(id="creator_chair",slot="chair",name="Кресло «Creator»",color="#367d85",price=None,followers=0),
+    dict(id="creator_light",slot="light",name="Бирюзовый неон",color="#79f0db",price=None,followers=0),
+    dict(id="creator_wall",slot="wall",name="Постер «Хайп»",color="#63dfd0",price=None,followers=0),
+    dict(id="winter_hood",slot="hood",name="Толстовка «Снежинка»",color="#729dce",price=None,followers=0),
+    dict(id="winter_chair",slot="chair",name="Кресло «Мороз»",color="#7198b9",price=None,followers=0),
+    dict(id="winter_light",slot="light",name="Полярное сияние",color="#c5eaff",price=None,followers=0),
+    dict(id="winter_wall",slot="wall",name="Постер «Снежная ночь»",color="#bed7f7",price=None,followers=0),
 ])
 
 def admin_available(uid):
@@ -281,9 +320,9 @@ def collect_debt(p):
         p["cash"]-=amount
         p["donation_debt"]=debt-amount
 
-def public_donation(db,uid,p):
+def public_donation(db,uid,p,now=None):
     rows=db.execute("SELECT sku,price,state,mode,updated FROM donation_orders WHERE receiver=? ORDER BY id DESC LIMIT 10",(uid,))
-    return dict(mode=payment_mode(uid),catalog=[dict(i,owned=purchase_owned(p,i)) for i in DONATE_CATALOG],
+    return dict(mode=payment_mode(uid),catalog=[dict(i,owned=purchase_owned(p,i),available=not i.get("season_pass") or winter_active(time.time() if now is None else now)) for i in DONATE_CATALOG],
                 debt=p.get("donation_debt",0),orders=[dict(r) for r in rows])
 
 def payment_error(code,message,critical=True):
@@ -312,6 +351,7 @@ def payment_callback(db,fields,now):
         if not db.execute("SELECT 1 FROM creators WHERE uid=?",(uid,)).fetchone() or banned(db,uid):return payment_error(22,"User unavailable")
         p=load_player(db,uid,now)
         if purchase_owned(p,item):return payment_error(21,"Already owned")
+        if item.get("season_pass") and not winter_active(now):return payment_error(21,"Season ended")
         return {"response":{"title":item["name"][:48],"price":item["price"],"item_id":sku,"expiration":0}}
     if event!="order_status_change":return payment_error(11,"Unknown notification")
     order=fields.get("order_id","");status=fields.get("status","")
@@ -325,7 +365,7 @@ def payment_callback(db,fields,now):
             return payment_ok(order,receipt["id"])
         if receipt["state"]=="refunded":return payment_ok(order,receipt["id"])
         if not db.execute("SELECT 1 FROM creators WHERE uid=?",(uid,)).fetchone():return payment_error(2,"User unavailable",False)
-        if mode=="live":
+        if mode=="live" and not db.execute("SELECT 1 FROM admin_reset_revoked_orders WHERE order_id=?",(receipt["id"],)).fetchone():
             p=load_player(db,uid,now);career_init(p);refresh(p,now)
             reward=json.loads(receipt["reward"])
             if reward["cash"]:
@@ -333,6 +373,8 @@ def payment_callback(db,fields,now):
             else:
                 p["donation_owned"]=[x for x in p.get("donation_owned",[]) if x!=receipt["sku"]]
                 if reward["vip"]:p["vip"]=False
+                if receipt["sku"]==PASS_SKU:refund_season_pass(p)
+                clean_appearance(p)
                 for key in reward["decor"]:
                     p["decor_owned"]=[x for x in p["decor_owned"] if x!=key]
                     p["decor_equipped"]={k:v for k,v in p["decor_equipped"].items() if v!=key}
@@ -342,6 +384,7 @@ def payment_callback(db,fields,now):
     if status=="refunded":return payment_error(11,"Unknown order")
     if payment_mode(uid)!=mode:return payment_error(21,"Payments disabled")
     if not item:return payment_error(20,"Item not found")
+    if item.get("season_pass") and not winter_active(now):return payment_error(21,"Season ended")
     if fields.get("item_price")!=str(item["price"]) or fields.get("item_id",sku)!=sku:return payment_error(11,"Incorrect price or item")
     if not db.execute("SELECT 1 FROM creators WHERE uid=?",(uid,)).fetchone() or banned(db,uid):return payment_error(22,"User unavailable")
     p=load_player(db,uid,now);career_init(p);refresh(p,now)
@@ -573,11 +616,118 @@ def admin_support(db):
                 FROM support_tickets ORDER BY CASE WHEN status='open' THEN 0 ELSE 1 END,id DESC LIMIT 50""")])
 
 
+# V18: full career reset. All changes and the snapshots commit together.
+# Receipts, promo claims, support, bans and existing refund debt are not gameplay.
+RESET_TABLES=("season_scores","weekly_goals","tournament_results","winter_progress","winter_days","winter_results")
+def admin_reset(db,operator,data,now):
+    scope=data.get("scope");target=data.get("target","");reason=data.get("reason","")
+    rid=data.get("request_id","");expected=data.get("expected_count")
+    if scope not in ("one","all"):raise GameError("Выбери область сброса.")
+    if not isinstance(target,str) or (scope=="one" and not re.fullmatch(r"vk:[1-9][0-9]{0,18}",target)) or (scope=="all" and target):
+        raise GameError("Неверный игрок.")
+    if not isinstance(reason,str) or not 3<=len(reason.strip())<=200:raise GameError("Укажи причину (3–200 символов).")
+    if not isinstance(rid,str) or not re.fullmatch(r"[a-f0-9-]{36}",rid):raise GameError("Неверный номер операции.")
+    if type(expected) is not int or expected<1 or (scope=="one" and expected!=1):raise GameError("Неверное количество игроков.")
+    phrase="СБРОСИТЬ ВСЕХ" if scope=="all" else "СБРОСИТЬ "+target
+    if data.get("confirmation")!=phrase:raise GameError("Введи точную фразу подтверждения.")
+    fingerprint=json.dumps(["admin_reset",scope,target,reason.strip(),expected],ensure_ascii=False,separators=(",",":"))
+    previous=db.execute("SELECT fingerprint FROM admin_log WHERE operator=? AND request_id=?",(operator,rid)).fetchone()
+    if previous:
+        if previous["fingerprint"]!=fingerprint:raise GameError("Номер операции уже использован.")
+        return "Сброс уже выполнен."
+    targets=[r[0] for r in db.execute("SELECT uid FROM creators WHERE uid LIKE 'vk:%' ORDER BY uid")] if scope=="all" else [r[0] for r in db.execute("SELECT uid FROM creators WHERE uid=?",(target,))]
+    if len(targets)!=expected:raise GameError("Количество игроков изменилось. Обнови список и подтверди заново.")
+    # Back up before touching any shared competition row, even when both players reset.
+    for player in targets:
+        snapshot={"creator":dict(db.execute("SELECT * FROM creators WHERE uid=?",(player,)).fetchone())}
+        for table in RESET_TABLES:
+            snapshot[table]=[dict(r) for r in db.execute(f"SELECT * FROM {table} WHERE uid=?",(player,))]
+        for table in ("battles","collabs"):
+            snapshot[table]=[dict(r) for r in db.execute(f"SELECT * FROM {table} WHERE sender=? OR receiver=?",(player,player))]
+        snapshot["battle_claims"]=[dict(r) for r in db.execute("SELECT * FROM battle_claims WHERE uid=?",(player,))]
+        snapshot["battle_entries"]=[dict(r) for r in db.execute("SELECT * FROM battle_entries WHERE uid=?",(player,))]
+        snapshot["paid_orders"]=[r[0] for r in db.execute("SELECT id FROM donation_orders WHERE receiver=? AND mode='live' AND state='paid'",(player,))]
+        db.execute("INSERT INTO admin_reset_backups(operator,request_id,uid,created,snapshot) VALUES(?,?,?,?,?)",
+                   (operator,rid,player,int(now),json.dumps(snapshot,ensure_ascii=False,separators=(",",":"))))
+    for player in targets:
+        old=load_player(db,player,now)
+        fresh=new_player(player,now)
+        if "vk_profile" in old:fresh["vk_profile"]=old["vk_profile"]
+        fresh["joined"]=old.get("joined",now)
+        fresh["reset_at"]=now
+        career_init(fresh)
+        # A previous real refund remains a financial record, not a game perk.
+        fresh["donation_debt"]=max(0,old.get("donation_debt",0))
+        collect_debt(fresh)
+        for table in RESET_TABLES:
+            db.execute(f"DELETE FROM {table} WHERE uid=?",(player,))
+        # Never let an old completed battle restore a reset player's reward.
+        # The opponent's completed results and unclaimed rewards remain available.
+        db.execute("""INSERT OR IGNORE INTO battle_claims(battle_id,uid,reward)
+            SELECT id,?,0 FROM battles WHERE (sender=? OR receiver=?) AND status='active' AND ends<=?""",(player,player,player,now))
+        db.execute("UPDATE battles SET status='cancelled' WHERE (sender=? OR receiver=?) AND (status='pending' OR (status='active' AND ends>?))",(player,player,now))
+        db.execute("UPDATE collabs SET status='declined' WHERE (sender=? OR receiver=?) AND status='pending'",(player,player))
+        # Receipts remain immutable and idempotent. A later refund of revoked
+        # rewards must not debit the new career or revoke a new purchase.
+        db.execute("""INSERT OR IGNORE INTO admin_reset_revoked_orders(order_id)
+            SELECT id FROM donation_orders WHERE receiver=? AND mode='live' AND state='paid'""",(player,))
+        save_player(db,player,fresh)
+    db.execute("INSERT INTO admin_log(operator,target,action,reason,created,request_id,fingerprint) VALUES(?,?,?,?,?,?,?)",
+               (operator,target if scope=="one" else "Все игроки","Полный сброс: "+str(len(targets)),reason.strip(),int(now),rid,fingerprint))
+    return "Полный сброс: "+str(len(targets))+" игрок(ов)."
+
+def admin_donation_grant(db,operator,data,now):
+    """Grant current in-game catalog rewards without creating a VK payment."""
+    target=data.get("target","");sku=data.get("sku","")
+    reason=data.get("reason","");rid=data.get("request_id","")
+    if not isinstance(target,str) or not re.fullmatch(r"vk:[1-9][0-9]{0,18}",target):raise GameError("Неверный VK ID.")
+    if not isinstance(reason,str) or not 3<=len(reason.strip())<=200:raise GameError("Укажи причину (3–200 символов).")
+    if not isinstance(rid,str) or not re.fullmatch(r"[a-f0-9-]{36}",rid):raise GameError("Неверный номер операции.")
+    if not isinstance(sku,str):raise GameError("Выбери товар из каталога.")
+    fingerprint=json.dumps(["admin_donation_grant",target,sku,reason.strip()],ensure_ascii=False,separators=(",",":"))
+    previous=db.execute("SELECT fingerprint FROM admin_log WHERE operator=? AND request_id=?",(operator,rid)).fetchone()
+    if previous:
+        if previous["fingerprint"]!=fingerprint:raise GameError("Номер операции уже использован.")
+        return "Выдача уже выполнена."
+    if not db.execute("SELECT 1 FROM creators WHERE uid=?",(target,)).fetchone():raise GameError("Игрок не найден.")
+    if sku in ("all_items","all_catalog"):
+        items=[i for i in DONATE_CATALOG if (sku=="all_catalog" or not i["cash"]) and (not i.get("season_pass") or winter_active(now))]
+    else:
+        item=lookup(DONATE_CATALOG,sku)
+        if not item:raise GameError("Товар не найден.")
+        if item.get("season_pass") and not winter_active(now):raise GameError("Сезон завершён.")
+        items=[item]
+    p=load_player(db,target,now);career_init(p);refresh(p,now)
+    # Permanent entitlements already owned (including real purchases) are untouched.
+    items=[i for i in items if not purchase_owned(p,i)]
+    if not items:raise GameError("Все выбранные предметы уже выданы.")
+    cash=sum(i["cash"] for i in items)
+    if p["cash"]+cash>10**12:raise GameError("Баланс превысит допустимый предел.")
+    for i in items:
+        if i["cash"]:continue
+        p["donation_owned"].append(i["id"])
+        for key in i["decor"]:
+            if key not in p["decor_owned"]:p["decor_owned"].append(key)
+        if i["vip"]:p["vip"]=True
+    if cash:p["cash"]+=cash;collect_debt(p)
+    save_player(db,target,p)
+    granted=", ".join(i["id"] for i in items)
+    db.execute("INSERT INTO admin_log(operator,target,action,reason,created,request_id,fingerprint) VALUES(?,?,?,?,?,?,?)",
+               (operator,target,"Выдача доната: "+granted,reason.strip(),int(now),rid,fingerprint))
+    message="Выдано предметов/наборов: "+str(sum(not i["cash"] for i in items))
+    if cash:message+="; игровые рубли: "+str(cash)+" (до погашения долга, если он есть)."
+    return message
+
 def admin_action(db,uid,data,now):
     cmd=data.get("action")
-    if cmd not in ("admin_dashboard","admin_adjust","admin_ban","admin_unban","admin_support_reply")+CAMPAIGN_COMMANDS:
+    if cmd not in ("admin_dashboard","admin_adjust","admin_ban","admin_unban","admin_support_reply","admin_reset","admin_donation_grant")+CAMPAIGN_COMMANDS:
         raise GameError("Неизвестная команда.")
-    if cmd=="admin_support_reply":
+    reset_message=""
+    if cmd=="admin_reset":
+        reset_message=admin_reset(db,uid,data,now)
+    elif cmd=="admin_donation_grant":
+        reset_message=admin_donation_grant(db,uid,data,now)
+    elif cmd=="admin_support_reply":
         admin_support_reply(db,uid,data,now)
     elif cmd in CAMPAIGN_COMMANDS:
         admin_campaign_action(db,uid,data,now)
@@ -620,14 +770,15 @@ def admin_action(db,uid,data,now):
         hay=" ".join([r["uid"],q["name"],info.get("first_name",""),info.get("last_name","")]).casefold()
         if query.casefold() not in hay:continue
         if page*20<=total<(page+1)*20:
-            users.append(dict(id=r["uid"],name=q["name"],profile=info,cash=q["cash"],subs=q["subs"],energy=q["energy"],videos=q["count"],vip=bool(q.get("vip")),banned=bool(r["banned"])))
+            users.append(dict(id=r["uid"],name=q["name"],profile=info,cash=q["cash"],subs=q["subs"],energy=q["energy"],videos=q["count"],vip=bool(q.get("vip")),banned=bool(r["banned"]),donation_owned=q.get("donation_owned",[])))
         total+=1
     counts=db.execute("SELECT COUNT(*),COALESCE(SUM(price),0) FROM donation_orders WHERE mode='live' AND state='paid'").fetchone()
     return dict(users=users,total=total,page=page,query=query,campaigns=admin_campaigns(db,now),support=admin_support(db),players=db.execute("SELECT COUNT(*) FROM creators WHERE uid LIKE 'vk:%'").fetchone()[0],
                 blocked=db.execute("SELECT COUNT(*) FROM admin_bans").fetchone()[0],orders=counts[0],votes=counts[1],mode=PAYMENT_MODE,
                 audit=[dict(r) for r in db.execute("SELECT operator,target,action,reason,created FROM admin_log ORDER BY id DESC LIMIT 20")],
                 purchases=[dict(r) for r in db.execute("SELECT receiver,sku,price,state,mode,updated FROM donation_orders ORDER BY id DESC LIMIT 20")],
-                message="Сохранено" if cmd!="admin_dashboard" else "")
+                donation_catalog=[dict(id=i["id"],name=i["name"],cash=i["cash"],profile_slot=i.get("profile_slot"),season_pass=bool(i.get("season_pass")),available=not i.get("season_pass") or winter_active(now)) for i in DONATE_CATALOG],
+                reset_available=True,message=reset_message or ("Сохранено" if cmd!="admin_dashboard" else ""))
 
 SEASON_PERIOD=14*86400
 SEASON_GOALS=(8,22,40)
@@ -662,7 +813,7 @@ def public_season(db,uid,p,now):
     leaders=[]
     for i,r in enumerate(db.execute("SELECT s.uid,s.points,c.data FROM season_scores s JOIN creators c ON c.uid=s.uid WHERE s.season=? AND s.league=? AND s.uid LIKE ? AND NOT EXISTS(SELECT 1 FROM admin_bans b WHERE b.uid=s.uid) AND s.points>0 ORDER BY s.points DESC,s.uid LIMIT 20",(sid,league["id"],scope)),1):
         q=json.loads(r["data"])
-        leaders.append(dict(id=r["uid"],name=q["name"],points=r["points"],views=r["points"],mine=r["uid"]==uid,place=i,vip=bool(q.get("vip")),vk_profile=vk_profile(r["uid"],q.get("vk_profile"))))
+        leaders.append(dict(id=r["uid"],name=q["name"],points=r["points"],views=r["points"],mine=r["uid"]==uid,place=i,vip=bool(q.get("vip")),appearance=public_appearance(q),vk_profile=vk_profile(r["uid"],q.get("vk_profile"))))
     points=row["points"] if row else 0
     claimed=row["claimed"] if row else 0
     goals=[dict(item=f"{sid}:{i}",target=t,reward=season_reward(league,i),claimed=bool(claimed&(1<<i)),exclusive=i==2) for i,t in enumerate(SEASON_GOALS)]
@@ -741,6 +892,9 @@ def career_init(p):
     p.setdefault("series",{})
     p.setdefault("donation_owned",[])
     p.setdefault("donation_debt",0)
+    p.setdefault("appearance",{})
+    p.setdefault("pass_free_claimed",[])
+    p.setdefault("pass_premium_claimed",[])
     p.setdefault("vip",False)
     p.setdefault("decor_owned",[])
     p.setdefault("decor_equipped",{})
@@ -891,6 +1045,10 @@ def init_db():
         db.execute("CREATE INDEX IF NOT EXISTS support_status ON support_tickets(status,id DESC)")
         db.execute("CREATE TABLE IF NOT EXISTS admin_bans(uid TEXT PRIMARY KEY,reason TEXT NOT NULL,created INTEGER NOT NULL)")
         db.execute("""CREATE TABLE IF NOT EXISTS admin_log(id INTEGER PRIMARY KEY AUTOINCREMENT,operator TEXT NOT NULL,target TEXT NOT NULL,action TEXT NOT NULL,reason TEXT NOT NULL,created INTEGER NOT NULL,request_id TEXT NOT NULL,fingerprint TEXT NOT NULL,UNIQUE(operator,request_id))""")
+        db.execute("""CREATE TABLE IF NOT EXISTS admin_reset_backups(
+            operator TEXT NOT NULL,request_id TEXT NOT NULL,uid TEXT NOT NULL,created INTEGER NOT NULL,
+            snapshot TEXT NOT NULL,PRIMARY KEY(operator,request_id,uid))""")
+        db.execute("CREATE TABLE IF NOT EXISTS admin_reset_revoked_orders(order_id INTEGER PRIMARY KEY)")
         db.execute("""CREATE TABLE IF NOT EXISTS season_scores(
             uid TEXT NOT NULL,season INTEGER NOT NULL,league TEXT NOT NULL,day INTEGER NOT NULL,day_count INTEGER NOT NULL,points INTEGER NOT NULL,claimed INTEGER NOT NULL,PRIMARY KEY(uid,season))""")
         db.execute("CREATE INDEX IF NOT EXISTS season_rank ON season_scores(season,league,points DESC,uid)")
@@ -994,6 +1152,180 @@ def vk_profile(uid, raw):
 def sync_vk_profile(uid,p,raw):
     parsed=vk_profile(uid,raw)
     if parsed is not None:p["vk_profile"]=parsed
+
+
+REF_LEVELS = (
+    (100, 500),
+    (1000, 1500),
+    (10000, 5000),
+    (100000, 15000),
+    (1000000, 50000),
+)
+
+REF_ACTIVE = (
+    (1, 1000),
+    (3, 3000),
+    (5, 7500),
+    (10, 20000),
+    (25, 50000),
+    (50, 100000),
+    (100, 250000),
+)
+
+def referral_register(db, uid, data, now):
+    if not re.fullmatch(r"vk:[1-9][0-9]{0,18}", uid):
+        return
+    ref = data.get("referral")
+    if not isinstance(ref, str):
+        return
+    if not re.fullmatch(r"[1-9][0-9]{0,18}", ref):
+        return
+    inviter = "vk:" + ref
+    if inviter == uid:
+        return
+    if db.execute("SELECT 1 FROM creators WHERE uid=?", (uid,)).fetchone():
+        return
+    if not db.execute("SELECT 1 FROM creators WHERE uid=?", (inviter,)).fetchone():
+        return
+    db.execute(
+        "INSERT OR IGNORE INTO referral_links VALUES(?,?,?)",
+        (uid, inviter, int(now))
+    )
+
+def referral_pay(db, uid, player, key, amount, now):
+    cur = db.execute(
+        "INSERT OR IGNORE INTO referral_rewards VALUES(?,?,?,?)",
+        (uid, key, amount, int(now))
+    )
+    if cur.rowcount == 1:
+        player["cash"] += amount
+
+def referral_update(db, uid, p, now):
+    row = db.execute(
+        "SELECT inviter FROM referral_links WHERE invited=?",
+        (uid,)
+    ).fetchone()
+    if not row:
+        return
+    inviter = row[0]
+    if not db.execute("SELECT 1 FROM creators WHERE uid=?", (inviter,)).fetchone():
+        return
+    other = load_player(db, inviter, now)
+    subs = int(p.get("subs", 0))
+    before = other["cash"]
+    referral_pay(db, inviter, other,
+                 "join:" + uid, 500, now)
+    for level, amount in REF_LEVELS:
+        if subs >= level:
+            referral_pay(db, inviter, other,
+                "friend:" + uid + ":" + str(level),
+                amount, now)
+    if subs >= 100:
+        referral_pay(db, uid, p, "welcome", 500, now)
+    active = db.execute(
+        "SELECT COUNT(*) FROM referral_links r "
+        "JOIN referral_rewards w ON w.uid=r.inviter "
+        "AND w.reward_key=('friend:' || r.invited || ':100') "
+        "WHERE r.inviter=?", (inviter,)
+    ).fetchone()[0]
+    for count, amount in REF_ACTIVE:
+        if active >= count:
+            referral_pay(db, inviter, other,
+                "active:" + str(count), amount, now)
+    if other["cash"] != before:
+        save_player(db, inviter, other)
+
+
+
+def referral_ranking(db, uid):
+    rows=db.execute("""
+        SELECT c.uid,c.data,
+        COUNT(r.invited) AS total,
+        COUNT(w.reward_key) AS active
+        FROM creators c
+        JOIN referral_links r ON r.inviter=c.uid
+        JOIN creators f ON f.uid=r.invited
+        LEFT JOIN referral_rewards w
+        ON w.uid=c.uid
+        AND w.reward_key=('friend:' || r.invited || ':100')
+        WHERE c.uid LIKE 'vk:%'
+        AND NOT EXISTS(
+            SELECT 1 FROM admin_bans b
+            WHERE b.uid=c.uid OR b.uid=f.uid
+        )
+        GROUP BY c.uid,c.data
+        ORDER BY active DESC,total DESC,c.uid ASC
+    """).fetchall()
+    result=[]
+    place=None
+    for i,r in enumerate(rows,1):
+        q=json.loads(r["data"])
+        if r["uid"]==uid:
+            place=i
+        if i<=100:
+            result.append(dict(
+                place=i,
+                name=q.get("name","Блогер"),
+                total=r["total"],
+                active=r["active"],
+                mine=r["uid"]==uid,
+                vk_profile=vk_profile(
+                    r["uid"],q.get("vk_profile")
+                )
+            ))
+    return dict(rows=result,place=place)
+
+def referral_state(db, uid):
+    friends = []
+    rows = db.execute(
+        "SELECT r.invited,c.data FROM referral_links r "
+        "JOIN creators c ON c.uid=r.invited "
+        "WHERE r.inviter=? ORDER BY r.created DESC",
+        (uid,)
+    ).fetchall()
+
+    for row in rows:
+        player = json.loads(row[1])
+        friends.append({
+            "name": player.get("name", "Блогер"),
+            "subs": player.get("subs", 0)
+        })
+
+    active = db.execute(
+        "SELECT COUNT(*) FROM referral_links r "
+        "JOIN referral_rewards w ON w.uid=r.inviter "
+        "AND w.reward_key=('friend:' || r.invited || ':100') "
+        "WHERE r.inviter=?", (uid,)
+    ).fetchone()[0]
+
+    earned = db.execute(
+        "SELECT COALESCE(SUM(amount),0) "
+        "FROM referral_rewards WHERE uid=?",
+        (uid,)
+    ).fetchone()[0]
+
+    title = "Новичок"
+    for count, name in (
+        (1, "Нетворкер"),
+        (5, "Амбассадор"),
+        (10, "Продюсер"),
+        (25, "Медиамагнат"),
+        (50, "Король хайпа"),
+        (100, "Легенда блогосферы")
+    ):
+        if active >= count:
+            title = name
+
+    return {
+        "code": uid[3:] if uid.startswith("vk:") else "",
+        "friends": friends,
+        "total": len(friends),
+        "active": active,
+        "earned": earned,
+        "title": title,
+        "levels": REF_LEVELS,
+        "bonuses": REF_ACTIVE
+    }
 
 def new_player(uid, now):
     return dict(name="Мой канал", cash=500, subs=0, views=0, likes=0, comments=0, revenue=0, count=0,
@@ -1178,6 +1510,123 @@ def winter_init_db(db):
     db.execute("""CREATE TABLE IF NOT EXISTS winter_days(uid TEXT NOT NULL,day INTEGER NOT NULL,pubs INTEGER NOT NULL DEFAULT 0,gift INTEGER NOT NULL DEFAULT 0,task INTEGER NOT NULL DEFAULT 0,PRIMARY KEY(uid,day))""")
     db.execute("""CREATE TABLE IF NOT EXISTS winter_results(uid TEXT PRIMARY KEY,scope TEXT NOT NULL,place INTEGER NOT NULL,name TEXT NOT NULL,score INTEGER NOT NULL,reward INTEGER NOT NULL,claimed INTEGER NOT NULL DEFAULT 0)""")
     db.execute("""CREATE TABLE IF NOT EXISTS winter_meta(id INTEGER PRIMARY KEY CHECK(id=1))""")
+
+# Score is lifetime earned snow (not spendable snow). Retroactive XP therefore
+# includes activity before v21 and cannot be purchased or increased by spending.
+PASS_LEVELS=30
+PASS_STEP=30
+PASS_FREE_SPECIAL={
+    5:dict(profile="frame_snow"),10:dict(profile="nick_frost"),
+    15:dict(profile="title_winter_author"),25:dict(decor="pass_winter_wall"),
+    30:dict(cash=1000),
+}
+PASS_PREMIUM_SPECIAL={
+    5:dict(profile="frame_ice_crown"),10:dict(profile="nick_aurora"),
+    15:dict(decor="pass_winter_hood"),20:dict(profile="title_winter_legend"),
+    25:dict(cash=2000),30:dict(profile="frame_aurora"),
+}
+def pass_reward(level,premium):
+    if premium:return dict(PASS_PREMIUM_SPECIAL.get(level,dict(cash=200+20*level)))
+    if level in PASS_FREE_SPECIAL:return dict(PASS_FREE_SPECIAL[level])
+    return dict(energy=10) if level%3==0 else dict(cash=100+10*level)
+
+def appearance_owned(p):
+    owned=set(p.get("donation_owned",[]))
+    result={i["id"] for i in PROFILE_ITEMS if i["price"] is not None and i["id"] in owned}
+    for premium,key in ((False,"pass_free_claimed"),(True,"pass_premium_claimed")):
+        if premium and PASS_SKU not in owned:continue
+        for level in p.get(key,[]):
+            if type(level) is int and 1<=level<=PASS_LEVELS:
+                reward=pass_reward(level,premium)
+                if reward.get("profile"):result.add(reward["profile"])
+    return result
+
+def public_appearance(p):
+    owned=appearance_owned(p)
+    equipped=p.get("appearance",{})
+    return {i["slot"]:i["id"] for i in PROFILE_ITEMS if i["id"] in owned and equipped.get(i["slot"])==i["id"]}
+
+def clean_appearance(p):
+    p["appearance"]=public_appearance(p)
+
+def appearance_action(p,data):
+    if data["action"]=="appearance_reset":
+        slot=data.get("item")
+        if slot not in ("frame","nick","title"):raise GameError("Оформление не найдено.")
+        p["appearance"].pop(slot,None)
+        return "Обычное оформление восстановлено."
+    item=lookup(PROFILE_ITEMS,data.get("item"))
+    if not item or item["id"] not in appearance_owned(p):raise GameError("Сначала получи оформление.")
+    p["appearance"][item["slot"]]=item["id"]
+    return "Оформление профиля установлено!"
+
+def pass_progress(db,uid):
+    row=db.execute("SELECT score FROM winter_progress WHERE uid=?",(uid,)).fetchone()
+    xp=min(PASS_LEVELS*PASS_STEP,max(0,row["score"] if row else 0))
+    return xp,xp//PASS_STEP
+
+def pass_claims_open(now):
+    return WINTER_START<=now<WINTER_SHOP_END
+
+def pass_reward_public(reward):
+    result=dict(reward)
+    if reward.get("profile"):result["name"]=lookup(PROFILE_ITEMS,reward["profile"])["name"]
+    elif reward.get("decor"):result["name"]=lookup(DECOR,reward["decor"])["name"]
+    return result
+
+def public_pass(db,uid,p,now):
+    if now<WINTER_START:return None
+    xp,level=pass_progress(db,uid)
+    premium=PASS_SKU in p.get("donation_owned",[])
+    # Preserve access to the completed pass after the deadline, without purchases.
+    if now>=WINTER_SHOP_END and not (level or premium or p.get("pass_free_claimed")):return None
+    rows=[];available=0;energy=p["energy"]
+    for n in range(1,PASS_LEVELS+1):
+        row={"level":n,"xp":n*PASS_STEP}
+        for paid,key in ((False,"free"),(True,"premium")):
+            reward=pass_reward(n,paid)
+            claimed=n in p.get("pass_"+key+"_claimed",[])
+            unlocked=level>=n and (not paid or premium)
+            can=pass_claims_open(now) and unlocked and not claimed and energy+reward.get("energy",0)<=100
+            if can:available+=1;energy+=reward.get("energy",0)
+            row[key]=dict(pass_reward_public(reward),claimed=claimed,unlocked=unlocked,claimable=can)
+        rows.append(row)
+    return dict(xp=xp,level=level,step=PASS_STEP,max_level=PASS_LEVELS,active=winter_active(now),
+                claim_open=pass_claims_open(now),end=WINTER_END,claim_end=WINTER_SHOP_END,premium=premium,
+                sku=PASS_SKU,price=lookup(DONATE_CATALOG,PASS_SKU)["price"],rows=rows,available=available)
+
+def claim_season_pass(db,uid,p,now):
+    if not pass_claims_open(now):raise GameError("Срок получения наград завершён.")
+    _,level=pass_progress(db,uid)
+    owned=PASS_SKU in p.get("donation_owned",[])
+    count=0
+    for n in range(1,level+1):
+        for paid,key in ((False,"pass_free_claimed"),(True,"pass_premium_claimed")):
+            if paid and not owned or n in p[key]:continue
+            reward=pass_reward(n,paid)
+            if p["energy"]+reward.get("energy",0)>100:continue
+            p["cash"]+=reward.get("cash",0)
+            p["energy"]+=reward.get("energy",0)
+            if reward.get("decor") and reward["decor"] not in p["decor_owned"]:p["decor_owned"].append(reward["decor"])
+            p[key].append(n);count+=1
+    if not count:raise GameError("Нет доступных наград. Для наград энергией сначала потрать энергию.")
+    collect_debt(p)
+    return "Получено наград пропуска: "+str(count)+"!"
+
+def refund_season_pass(p):
+    # Premium supplies cosmetics and cash only; free rewards remain untouched.
+    cash=0
+    for n in set(p.get("pass_premium_claimed",[])):
+        if type(n) is not int or not 1<=n<=PASS_LEVELS:continue
+        reward=pass_reward(n,True)
+        cash+=reward.get("cash",0)
+        if reward.get("decor"):
+            p["decor_owned"]=[x for x in p["decor_owned"] if x!=reward["decor"]]
+            p["decor_equipped"]={k:v for k,v in p["decor_equipped"].items() if v!=reward["decor"]}
+    p["pass_premium_claimed"]=[]
+    p["donation_debt"]+=cash
+    collect_debt(p)
+    clean_appearance(p)
 
 def winter_day(now):
     return int((now-WINTER_START)//86400)
@@ -1380,7 +1829,7 @@ def battle_action(db,uid,p,data,now):
 
 def public_battles(db,uid,now):
     rows=db.execute("""SELECT * FROM battles WHERE (sender=? OR receiver=?) AND
-      ((status='pending' AND created>?) OR status='active') ORDER BY created DESC LIMIT 50""",(uid,uid,now-BATTLE_PERIOD))
+      ((status='pending' AND created>?) OR status='active') AND created>=? ORDER BY created DESC LIMIT 50""",(uid,uid,now-BATTLE_PERIOD,load_player(db,uid,now).get("reset_at",0)))
     result=[]
     for r in rows:
         other=r["receiver"] if uid==r["sender"] else r["sender"]
@@ -1499,6 +1948,8 @@ def action(db,uid,p,data,now):
     cmd=data.get("action","state")
     day=int(now//86400)
     if cmd=="state": return ""
+    if cmd in ("appearance_equip","appearance_reset"):return appearance_action(p,data)
+    if cmd=="pass_claim":return claim_season_pass(db,uid,p,now)
     if isinstance(cmd,str) and cmd.startswith("winter_"):return winter_action(db,uid,p,data,now)
     if cmd=="support_submit":return support_submit(db,uid,data,now)
     if cmd in ("promo_redeem","gift_claim"):return campaign_action(db,uid,p,data,now)
@@ -1784,13 +2235,14 @@ def public_state(db,uid,p,now,message=""):
     rank=[]
     for i,r in enumerate(rank_rows,1):
         q=json.loads(r["data"])
-        rank.append(dict(id=r["uid"],name=q["name"],subs=r["subscribers"],mine=r["uid"]==uid,place=i,vip=bool(q.get("vip")),vk_profile=vk_profile(r["uid"],q.get("vk_profile"))))
+        rank.append(dict(id=r["uid"],name=q["name"],subs=r["subscribers"],mine=r["uid"]==uid,place=i,vip=bool(q.get("vip")),appearance=public_appearance(q),vk_profile=vk_profile(r["uid"],q.get("vk_profile"))))
     position=db.execute("SELECT COUNT(*) FROM creators WHERE uid LIKE ? AND NOT EXISTS(SELECT 1 FROM admin_bans b WHERE b.uid=creators.uid) AND (subscribers>? OR (subscribers=? AND uid<?))",(scope,p["subs"],p["subs"],uid)).fetchone()[0]+1
     incoming=[]
     for r in db.execute("SELECT c.id,u.data FROM collabs c JOIN creators u ON u.uid=c.sender WHERE c.receiver=? AND c.status='pending' AND c.created>? AND NOT EXISTS(SELECT 1 FROM admin_bans b WHERE b.uid=c.sender) ORDER BY c.created DESC LIMIT 50",(uid,now-86400)):
         incoming.append(dict(id=r["id"],name=json.loads(r["data"])["name"]))
     safe=dict(p)
     safe["vk_profile"]=vk_profile(uid,p.get("vk_profile"))
+    safe["appearance"]=public_appearance(p)
     for key in ("studio_event","last_event_kind","event_day","event_count","brand_contract","brand_day","plaques_seen","notices"):safe.pop(key,None)
     hidden={"target","conversion","like_rate","comment_rate","rpm","reaction_base","reaction_views","growth_base","initial_share","notice_views","notice_viral","growth_pattern","fan_roster","unsub_planned","source_mix","retention_goal","promotion_extra"}
     safe["posts"]=[dict({k:v for k,v in item.items() if k not in hidden and (k!="quality" or item.get("reputation_done"))},cover=cover_variant(item),comment_preview=video_comments(item),comment_entries=comment_entries(item),analytics=video_analytics(item),
@@ -1803,15 +2255,64 @@ def public_state(db,uid,p,now,message=""):
     league=league_snapshot(p)
     for i,r in enumerate(db.execute("SELECT uid,data,week_views FROM creators WHERE uid LIKE ? AND NOT EXISTS(SELECT 1 FROM admin_bans b WHERE b.uid=creators.uid) AND week_start=? AND week_league=? AND week_views>0 ORDER BY week_views DESC,uid ASC LIMIT 20",(scope,wk,league["id"])),1):
         q=json.loads(r["data"])
-        weekly.append(dict(id=r["uid"],name=q["name"],views=r["week_views"],mine=r["uid"]==uid,place=i,vip=bool(q.get("vip")),vk_profile=vk_profile(r["uid"],q.get("vk_profile"))))
+        weekly.append(dict(id=r["uid"],name=q["name"],views=r["week_views"],mine=r["uid"]==uid,place=i,vip=bool(q.get("vip")),appearance=public_appearance(q),vk_profile=vk_profile(r["uid"],q.get("vk_profile"))))
     week_place=db.execute("SELECT COUNT(*) FROM creators WHERE uid LIKE ? AND NOT EXISTS(SELECT 1 FROM admin_bans b WHERE b.uid=creators.uid) AND week_start=? AND week_league=? AND (week_views>? OR (week_views=? AND uid<?))",(scope,wk,league["id"],p["week_views"],p["week_views"],uid)).fetchone()[0]+1 if p["week_views"] else None
-    return dict(player=safe,admin=admin_available(uid),admin_auth=ADMIN_AUTH if admin_available(uid) else None,donation=public_donation(db,uid,p),campaigns=public_campaigns(db,uid,p,now),support=public_support(db,uid),genres=GENRES,formats=[dict(f,energy=energy_cost(p,f),base_energy=f["energy"]) for f in FORMATS],gear=GEAR,stages=STAGES,ads=ADS,
+    return dict(player=safe,admin=admin_available(uid),admin_auth=ADMIN_AUTH if admin_available(uid) else None,donation=public_donation(db,uid,p,now),campaigns=public_campaigns(db,uid,p,now),support=public_support(db,uid),genres=GENRES,formats=[dict(f,energy=energy_cost(p,f),base_energy=f["energy"]) for f in FORMATS],gear=GEAR,stages=STAGES,ads=ADS,
                 trends=trend(now),ranking=rank,place=position,incoming=incoming,now=now,energy_period=ENERGY_PERIOD,
-                day_end=(int(now//86400)+1)*86400,milestones=MILESTONES,promotion=PROMOTION,version=17,cover_count=COVER_COUNT,notices=p.get("notices",[]),plaques=[dict(a,earned=a["id"] in p.get("plaques_seen",[]) or p["subs"]>=a["minimum"]) for a in PLAQUES],event=public_event(p),message=message,demo=uid.startswith("demo:"),comments=COMMENTS,
+                day_end=(int(now//86400)+1)*86400,milestones=MILESTONES,promotion=PROMOTION,version=23,cover_count=COVER_COUNT,notices=p.get("notices",[]),plaques=[dict(a,earned=a["id"] in p.get("plaques_seen",[]) or p["subs"]>=a["minimum"]) for a in PLAQUES],event=public_event(p),message=message,demo=uid.startswith("demo:"),comments=COMMENTS,
                 publish_wait=max(0,math.ceil(p["last_publish"]+PUBLISH_COOLDOWN-now)),trend_factor=TREND_FACTOR,boost_factor=BOOST_FACTOR,
                 promotion_factor=PROMOTE_FACTOR,battles=public_battles(db,uid,now),weekly=weekly,week_end=wk+604800,week_place=week_place,
                 specialties=[specialty(p,g["id"]) for g in GENRES],team=TEAM,studio_themes=STUDIO_THEMES,studio_rooms=STUDIO_ROOMS,
-                winter=public_winter(db,uid,p,now),ideas=winter_ideas(now),styles=STYLES,series_catalog=SERIES,decor_items=DECOR,season=public_season(db,uid,p,now),brand=public_brand(p,now),tournament=public_tournament(db,uid,now,p),weekly_goal=public_weekly_goal(db,uid,p,now))
+                winter=public_winter(db,uid,p,now),season_pass=public_pass(db,uid,p,now),
+                profile_items=[dict(i,owned=i["id"] in appearance_owned(p)) for i in PROFILE_ITEMS],ideas=winter_ideas(now),styles=STYLES,series_catalog=SERIES,decor_items=DECOR,season=public_season(db,uid,p,now),brand=public_brand(p,now),tournament=public_tournament(db,uid,now,p),weekly_goal=public_weekly_goal(db,uid,p,now))
+
+
+def community_status(uid):
+    import os
+    import json
+    import urllib.request
+    import urllib.parse
+
+    def vk(method, **params):
+        params.update(
+            access_token=os.environ["BLOGGER_CHAT_TOKEN"],
+            v="5.199"
+        )
+        req = urllib.request.Request(
+            "https://api.vk.com/method/" + method,
+            data=urllib.parse.urlencode(params).encode()
+        )
+        with urllib.request.urlopen(req, timeout=4) as r:
+            result = json.load(r)
+            print("[COMMUNITY]", method, "error_code:", result.get("error", {}).get("error_code"), "has_response:", "response" in result, flush=True)
+            return result["response"]
+
+    group = None
+    chat = None
+
+    try:
+        group = bool(vk(
+            "groups.isMember",
+            group_id=244387159,
+            user_id=int(str(uid).removeprefix("vk:"))
+        ))
+    except Exception as e:
+        print("[COMMUNITY ERROR]", type(e).__name__, getattr(e, "code", ""), flush=True)
+
+    try:
+        members = vk(
+            "messages.getConversationMembers",
+            peer_id=2000000001
+        )
+        chat = any(
+            x.get("member_id") == int(str(uid).removeprefix("vk:"))
+            for x in members["items"]
+        )
+    except Exception as e:
+        print("[COMMUNITY ERROR]", type(e).__name__, getattr(e, "code", ""), flush=True)
+
+    return {"group": group, "chat": chat}
+
 
 class Handler(BaseHTTPRequestHandler):
     def log_message(self, fmt,*args):
@@ -1849,7 +2350,7 @@ class Handler(BaseHTTPRequestHandler):
         if path in ("/","/index.html"):
             self.reply(200,(ROOT/"index.html").read_bytes(),"text/html; charset=utf-8")
         elif path=="/health":
-            self.reply(200,{"ok":True,"game":"blogger","version":17})
+            self.reply(200,{"ok":True,"game":"blogger","version":21})
         else:self.reply(404,{"error":"Не найдено"})
     def do_payment(self):
         try:
@@ -1884,6 +2385,8 @@ class Handler(BaseHTTPRequestHandler):
         uid=identity(data)
         if not uid:
             self.reply(401,{"error":"Открой игру через ВКонтакте. Если она уже открыта — перезапусти приложение."});return
+        if data.get("action")=="community_status":
+            self.reply(200,community_status(uid));return
         now=time.time()
         try:
             with connect() as db:
@@ -1906,6 +2409,7 @@ class Handler(BaseHTTPRequestHandler):
                 finalize_tournaments(db,now)
                 ensure_winter_promo(db,now)
                 finalize_winter(db,now)
+                referral_register(db,uid,data,now)
                 p=load_player(db,uid,now)
                 refresh(p,now)
                 collect_debt(p)
@@ -1917,10 +2421,18 @@ class Handler(BaseHTTPRequestHandler):
                     db.rollback()
                     self.reply(409,{"error":str(e)});return
                 collect_debt(p)
+                referral_update(db,uid,p,now)
                 save_player(db,uid,p)
                 db.commit()
                 db.execute("BEGIN")
                 result=public_state(db,uid,p,now,msg)
+                result["referral"]=referral_state(db,uid)
+                reward_count, reward_total = 0, 0
+                if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='community_like_rewards'").fetchone():
+                    rewards = db.execute("SELECT COUNT(*), COALESCE(SUM(amount),0) FROM community_like_rewards WHERE uid=? AND owner_id=?", (uid,-244387159)).fetchone()
+                    reward_count, reward_total = rewards[0], rewards[1]
+                result["community_rewards"] = {"count":reward_count,"total":reward_total,"group_id":244387159,"uid":uid}
+                result["referral_rank"]=referral_ranking(db,uid)
             self.reply(200,result)
         except (sqlite3.Error,OSError):
             self.reply(503,{"error":"Сервер временно занят. Попробуй ещё раз."})
