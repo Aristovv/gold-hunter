@@ -239,6 +239,8 @@ PAYMENT_MODE=os.environ.get("BLOGGER_PAYMENT_MODE","off")
 PAYMENT_TEST_IDS=vk_ids(os.environ.get("BLOGGER_PAYMENT_TEST_IDS",""))|ADMIN_IDS
 
 DONATE_CATALOG=[
+    dict(id="energy_pack_3",name="Запас энергии ×3",desc="Три восстановления энергии до 100. Используются позже.",price=29,decor=[],vip=False,cash=0,energy_units=3,color="#65d3ce"),
+    dict(id="energy_pack_10",name="Запас энергии ×10",desc="Десять восстановлений энергии до 100.",price=79,decor=[],vip=False,cash=0,energy_units=10,color="#65d3ce"),
     dict(id="bundle_start",name="Старт блогера",desc="10 000 ₽, эксклюзивная толстовка. Разовая покупка.",price=59,decor=["bundle_start_hood"],vip=False,cash=10000,vip_days=0,bundle=True,color="#4cb9ae"),
     dict(id="bundle_star",name="Звезда интернета",desc="50 000 ₽, эксклюзивная толстовка, VIP на 7 дней. Разовая покупка.",price=249,decor=["bundle_star_hood"],vip=False,cash=50000,vip_days=7,bundle=True,color="#9472dc"),
     dict(id="bundle_magnate",name="Медиамагнат",desc="250 000 ₽, эксклюзивная толстовка, VIP на 30 дней. Разовая покупка.",price=899,decor=["bundle_magnate_hood"],vip=False,cash=250000,vip_days=30,bundle=True,color="#e68c58"),
@@ -354,7 +356,7 @@ def payment_mode(uid):
     return "off"
 
 def purchase_owned(p,item):
-    return (not item["cash"] or item.get("bundle")) and item["id"] in p.get("donation_owned",[])
+    return not item.get("energy_units") and (not item["cash"] or item.get("bundle")) and item["id"] in p.get("donation_owned",[])
 
 def collect_debt(p):
     debt=p.get("donation_debt",0)
@@ -413,7 +415,9 @@ def payment_callback(db,fields,now):
             reward=json.loads(receipt["reward"])
             if reward["cash"]:
                 p["donation_debt"]=p.get("donation_debt",0)+reward["cash"];collect_debt(p)
-            if not reward["cash"] or reward.get("bundle"):
+            if reward.get("energy_units"):
+                p["paid_energy_units"]=p.get("paid_energy_units",0)-reward["energy_units"]
+            if (not reward["cash"] or reward.get("bundle")) and not reward.get("energy_units"):
                 p.get("paid_vip_terms",{}).pop(receipt["sku"],None)
                 p["donation_owned"]=[x for x in p.get("donation_owned",[]) if x!=receipt["sku"]]
                 if reward["vip"]:p["vip"]=False
@@ -433,12 +437,13 @@ def payment_callback(db,fields,now):
     if not db.execute("SELECT 1 FROM creators WHERE uid=?",(uid,)).fetchone() or banned(db,uid):return payment_error(22,"User unavailable")
     p=load_player(db,uid,now);career_init(p);refresh(p,now)
     if purchase_owned(p,item):return payment_error(21,"Already owned")
-    reward=dict(cash=item["cash"],decor=item["decor"],vip=item["vip"],bundle=bool(item.get("bundle")),vip_days=item.get("vip_days",0))
+    reward=dict(cash=item["cash"],decor=item["decor"],vip=item["vip"],bundle=bool(item.get("bundle")),vip_days=item.get("vip_days",0),energy_units=item.get("energy_units",0))
     cursor=db.execute("INSERT INTO donation_orders(mode,order_id,receiver,sku,price,state,created,updated,reward) VALUES(?,?,?,?,?,'paid',?,?,?)",
                       (mode,order,uid,sku,item["price"],int(now),int(now),json.dumps(reward)))
     if mode=="live":
         if item["cash"]:p["cash"]+=item["cash"];collect_debt(p)
-        if not item["cash"] or item.get("bundle"):
+        if item.get("energy_units"):p["paid_energy_units"]=p.get("paid_energy_units",0)+item["energy_units"]
+        if (not item["cash"] or item.get("bundle")) and not item.get("energy_units"):
             if item.get("vip_days"):p.setdefault("paid_vip_terms",{})[sku]=now+86400*item["vip_days"]
             p["donation_owned"].append(sku)
             for key in item["decor"]:
@@ -749,6 +754,9 @@ def admin_donation_grant(db,operator,data,now):
     cash=sum(i["cash"] for i in items)
     if p["cash"]+cash>10**12:raise GameError("Баланс превысит допустимый предел.")
     for i in items:
+        if i.get("energy_units"):
+            p["paid_energy_units"]=p.get("paid_energy_units",0)+i["energy_units"]
+            continue
         if i["cash"] and not i.get("bundle"):continue
         if i.get("vip_days"):p.setdefault("paid_vip_terms",{})[i["id"]]=now+86400*i["vip_days"]
         p["donation_owned"].append(i["id"])
@@ -2205,6 +2213,12 @@ def action(db,uid,p,data,now):
     cmd=data.get("action","state")
     day=int(now//86400)
     if cmd=="state": return ""
+    if cmd=="paid_energy_use":
+        if p.get("paid_energy_units",0)<=0:raise GameError("Нет оплаченных восстановлений.")
+        if p["energy"]>=100:raise GameError("Энергия уже полная.")
+        p["paid_energy_units"]-=1
+        p["energy"]=100
+        return "Энергия восстановлена!"
     if cmd in ("friend_request","friend_accept","friend_remove","friend_gift"):return social_action(db,uid,p,data,now)
     if cmd in ("v2_daily","v2_achievement","v2_live_start","v2_live_chat","v2_live_finish"):return v2_action(p,data,now)
     if cmd in ("appearance_equip","appearance_reset"):return appearance_action(p,data)
