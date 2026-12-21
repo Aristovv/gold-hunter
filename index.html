@@ -1364,8 +1364,13 @@ function showPass(refresh=false,force=false){
  $('modal-body').innerHTML='<div class="split"><h2 id="modal-title">Зимний пропуск</h2><button class="close" data-action="close" aria-label="Закрыть">✕</button></div><div class="pass-hero"><span class="winter-kicker">ЗИМНИЙ ХАЙП 2027</span><h3>Уровень '+x.level+' / '+x.max_level+'</h3><p>Зарабатывай XP за снежинки: ролики, подарки и задания. '+number(x.step)+' XP = уровень.</p>'+bar(x.xp/(x.step*x.max_level)*100)+'<div class="split tiny"><b>'+number(x.xp)+' / '+number(x.step*x.max_level)+' XP</b><span>'+next+'</span></div><p>Опыт до '+end+'. Награды до '+claimEnd+' (МСК).</p></div><div class="pass-premium-offer"><div class="grow"><h3>Premium-дорожка</h3><div class="tiny">Разовая покупка на этот сезон. Открывает премиальные награды уже пройденных уровней. Полученные предметы остаются.</div></div>'+premium+'</div><button class="primary pass-claim" data-action="pass_claim" '+(!x.available||!x.claim_open?'disabled':'')+'>'+(x.available?'Забрать награды · '+number(x.available):'Нет доступных наград')+'</button><div class="pass-track pass-track-header"><span>LVL</span><span>Бесплатно</span><span>Premium</span></div>'+rows;
  $('modal-body').scrollTop=scroll;if(!refresh)$('modal').querySelector('.close').focus();
 }
+let donationTab='all';
+document.addEventListener('click',e=>{const el=e.target.closest('[data-action="donation_tab"]');if(!el)return;e.preventDefault();e.stopImmediatePropagation();donationTab=el.dataset.item;render();},true);
 function donationPanel(){
  const d=data.donation;if(!d)return headerTitle('Донат','Магазин пока недоступен.');
+ const tabs=[['all','Всё'],['bundles','Наборы'],['cash','Валюта'],['vip','VIP'],['style','Оформление'],['season','Сезон']];
+ const show=k=>donationTab==='all'||donationTab===k;
+ const nav='<div class="fit-tabs" style="display:flex;flex-wrap:wrap;gap:6px">'+tabs.map(([k,label])=>'<button class="secondary '+(donationTab===k?'fit-selected':'')+'" data-action="donation_tab" data-item="'+k+'">'+label+'</button>').join('')+'</div>';
  const enabled=d.mode==='live'||d.mode==='test';
  const vip=d.catalog.find(i=>i.vip);
  const bundles=d.catalog.filter(i=>i.bundle);
@@ -1377,12 +1382,12 @@ function donationPanel(){
  const vipCard=vip?'<article class="card donate-vip-card"><div class="donate-vip-top"><div><span class="donate-vip-label">VIP</span><h3>'+esc(vip.name)+'</h3><p>'+esc(vip.desc)+'</p></div><div class="donate-vip-art"><div class="donate-vip-orbit"></div><div class="donate-vip-orbit"></div>'+donateIcon(vip)+'</div></div><div class="donate-vip-bottom"><small>Разовая покупка<br>Без ежемесячной оплаты</small>'+donateButton(vip,enabled)+'</div></article>':'';
  return '<section class="donate-shop"><div class="donate-header"><h2>Донат</h2><p>Игровые рубли и эксклюзивный стиль</p></div>'+
  '<div class="donate-status '+(d.mode==='live'?'live':d.mode==='test'?'test':'off')+'"><span class="donate-status-dot" aria-hidden="true"></span>'+(d.mode==='test'?'Тестовый режим · игровой баланс не изменяется':enabled?'Оплата голосами ВКонтакте':'Оплата пока выключена')+'</div>'+
- (d.debt?'<div class="card"><strong>Остаток возврата: '+money(d.debt)+'</strong><p class="tiny">Погашается из следующих начислений игровых рублей.</p></div>':'')+vipCard+passEntry(true)+
- (bundles.length?section('Эксклюзивные наборы','Разовая покупка')+bundles.map(i=>'<article class="card donate-item"><div class="donate-icon">🎁</div><div class="grow"><h3>'+esc(i.name)+'</h3><div class="subtext">'+esc(i.desc)+'</div></div>'+donateButton(i,enabled)+'</article>').join(''):'')+
- (cash.length?section('Игровые рубли','На баланс канала')+'<div class="donate-cash-grid">'+cash.map(i=>donateCashCard(i,enabled)).join('')+'</div>':'')+
- profileShop(d,enabled)+
- (winter.length?section('Зимняя коллекция')+winter.map(i=>donateCollection(i,enabled)).join(''):'')+
- (collections.length||rest.length?section('Оформление студии')+collections.map(i=>donateCollection(i,enabled)).join('')+
+ (d.debt?'<div class="card"><strong>Остаток возврата: '+money(d.debt)+'</strong><p class="tiny">Погашается из следующих начислений игровых рублей.</p></div>':'')+nav+(show('vip')?vipCard:'')+(show('season')?passEntry(true):'')+
+ (show('bundles')&&bundles.length?section('Эксклюзивные наборы','Разовая покупка')+bundles.map(i=>'<article class="card donate-item"><div class="donate-icon">🎁</div><div class="grow"><h3>'+esc(i.name)+'</h3><div class="subtext">'+esc(i.desc)+'</div></div>'+donateButton(i,enabled)+'</article>').join(''):'')+
+ (show('cash')&&cash.length?section('Игровые рубли','На баланс канала')+'<div class="donate-cash-grid">'+cash.map(i=>donateCashCard(i,enabled)).join('')+'</div>':'')+
+ (show('style')?profileShop(d,enabled):'')+
+ (show('style')&&winter.length?section('Зимняя коллекция')+winter.map(i=>donateCollection(i,enabled)).join(''):'')+
+ (show('style')&&(collections.length||rest.length)?section('Оформление студии')+collections.map(i=>donateCollection(i,enabled)).join('')+
  rest.map(i=>'<article class="card donate-item"><div class="donate-icon">'+donateIcon(i)+'</div><div class="grow"><h3>'+esc(i.name)+'</h3><div class="subtext">'+esc(i.desc)+'</div></div>'+donateButton(i,enabled)+'</article>').join(''):'')+
  '<p class="tiny donate-foot">Косметика и VIP не увеличивают охваты. Игровые рубли нельзя обменять на реальные деньги.</p>'+
  (d.orders?.length?'<div class="card donate-history"><h3>История покупок</h3>'+d.orders.map(o=>'<div class="split admin-line"><span>'+esc(d.catalog.find(i=>i.id===o.sku)?.name||o.sku)+'<small class="subtext">'+(o.mode==='test'?'Тест · ':'')+(o.state==='refunded'?'Возврат':'Подтверждено')+'</small></span><b>'+voteLabel(o.price)+'</b></div>').join('')+'</div>':'')+
