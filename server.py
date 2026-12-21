@@ -269,6 +269,20 @@ PROFILE_ITEMS=[
 ]
 for slot,names in (("frame",["Король блогеров","Ледяная звезда","Огненный талант","Фиолетовая звезда","Новогодний финалист"]),("nick",["Золотой ник","Серебряный ник","Медный ник","Фиолетовый ник"]),("title",["Легенда первого сезона","Звезда сезона","Элита блогеров"])):
     PROFILE_ITEMS.extend(dict(id=slot+"_contest_"+str(i),slot=slot,name=name,desc="Эксклюзивная награда конкурса",price=None) for i,name in enumerate(names))
+PROFILE_ITEMS.extend([
+    dict(id="nick_cyber",slot="nick",name="Киберпанк",desc="Цифровой неон",price=49),
+    dict(id="nick_emperor",slot="nick",name="Император",desc="Золотой блеск",price=79),
+    dict(id="nick_phantom",slot="nick",name="Фантом",desc="Мистическое мерцание",price=59),
+    dict(id="nick_toxin",slot="nick",name="Токсин",desc="Кислотное свечение",price=49),
+    dict(id="nick_retro",slot="nick",name="Ретро",desc="Ретро моноширинный стиль",price=39),
+    dict(id="nick_blood",slot="nick",name="Кровавая луна",desc="Красная аура",price=89),
+    dict(id="frame_dragon",slot="frame",name="Дракон",desc="Огненные гребни",price=129),
+    dict(id="frame_void",slot="frame",name="Чёрная дыра",desc="Космическое кольцо",price=149),
+    dict(id="frame_circuit",slot="frame",name="Кибернетика",desc="Электронные дорожки",price=89),
+    dict(id="frame_angel",slot="frame",name="Падший ангел",desc="Тёмные крылья",price=119),
+    dict(id="frame_storm",slot="frame",name="Гроза",desc="Электрические разряды",price=99),
+    dict(id="frame_sakura",slot="frame",name="Сакура",desc="Цветущие ветви",price=79),
+])
 PASS_SKU="pass_winter_2027"
 DONATE_CATALOG.extend([dict(id=i["id"],name=i["name"],desc=i["desc"],price=i["price"],
     decor=[],vip=False,cash=0,color="#78d8e6",profile_slot=i["slot"]) for i in PROFILE_ITEMS if i["price"] is not None])
