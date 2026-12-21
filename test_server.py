@@ -362,7 +362,7 @@ class GameTest(unittest.TestCase):
         s.refresh(self.p,self.now+2)
         self.assertTrue(self.p["notices"][0]["read"])
         state=s.public_state(self.db,self.uid,self.p,self.now)
-        self.assertEqual(state["version"],18)
+        self.assertEqual(state["version"],19)
         self.assertEqual(sum(a["earned"] for a in state["plaques"]),2)
 
     def test_v9_view_alerts_and_stable_comments(self):
@@ -1066,6 +1066,62 @@ class PaymentAdminTest(unittest.TestCase):
         self.assertEqual(self.db.execute("SELECT COUNT(*) FROM admin_log").fetchone()[0],2)
         s.admin_action(self.db,self.uid,dict(action="admin_unban",target=uid,reason="Проверено",request_id="44444444-4444-4444-4444-444444444444"),self.now)
         self.assertFalse(s.banned(self.db,uid))
+
+    def test_v19_currency_bonus_prices_and_refund(self):
+        old={i["id"]:i["price"] for i in s.DONATE_CATALOG}
+        self.assertEqual({sku:old[sku] for sku in ("vip_forever","neon_studio","ice_studio","cash_5000","cash_20000")},{"vip_forever":15,"neon_studio":9,"ice_studio":7,"cash_5000":10,"cash_20000":29})
+        for sku,price,amount,bonus,order in (("cash_30000","39",30000,5000,"201"),("cash_50000","59",50000,10000,"202")):
+            before=s.load_player(self.db,self.uid,self.now)["cash"]
+            item=s.lookup(s.DONATE_CATALOG,sku)
+            self.assertEqual((item["cash"],item["bonus_cash"]),(amount,bonus))
+            quote=self.callback(notification_type="get_item",item=sku)
+            self.assertEqual(quote["response"]["price"],int(price))
+            self.assertIn("error",self.callback(item=sku,item_price="1",order_id=order))
+            receipt=self.callback(item=sku,item_price=price,order_id=order)
+            self.assertIn("response",receipt)
+            self.assertEqual(s.load_player(self.db,self.uid,self.now)["cash"],before+amount)
+            self.assertEqual(receipt,self.callback(item=sku,item_price=price,order_id=order))
+            self.assertEqual(s.load_player(self.db,self.uid,self.now)["cash"],before+amount)
+            self.assertEqual(receipt,self.callback(item=sku,item_price=price,order_id=order,status="refunded"))
+            self.assertEqual(s.load_player(self.db,self.uid,self.now)["cash"],before)
+
+    def test_v19_collections_paid_only_unique_equippable_and_refundable(self):
+        for sku,price,order in (("creator_studio","24","203"),("winter_studio","19","204")):
+            product=s.lookup(s.DONATE_CATALOG,sku)
+            self.assertEqual(len(product["decor"]),4)
+            self.assertEqual({s.lookup(s.DECOR,key)["slot"] for key in product["decor"]},{"hood","chair","light","wall"})
+            p=s.load_player(self.db,self.uid,self.now);s.career_init(p)
+            for key in product["decor"]:
+                with self.assertRaises(s.GameError):s.action(self.db,self.uid,p,dict(action="decor_buy",item=key),self.now)
+            receipt=self.callback(item=sku,item_price=price,order_id=order)
+            self.assertIn("response",receipt)
+            self.assertEqual(receipt,self.callback(item=sku,item_price=price,order_id=order))
+            self.assertIn("error",self.callback(item=sku,item_price=price,order_id=order+"0"))
+            p=s.load_player(self.db,self.uid,self.now)
+            for key in product["decor"]:
+                self.assertIn(key,p["decor_owned"])
+                s.action(self.db,self.uid,p,dict(action="decor_equip",item=key),self.now)
+            s.save_player(self.db,self.uid,p)
+            self.assertEqual(len(p["decor_equipped"]),4)
+            self.assertEqual(receipt,self.callback(item=sku,item_price=price,order_id=order,status="refunded"))
+            p=s.load_player(self.db,self.uid,self.now)
+            self.assertTrue(set(product["decor"]).isdisjoint(p["decor_owned"]))
+            self.assertTrue(set(product["decor"]).isdisjoint(p["decor_equipped"].values()))
+        self.assertEqual(len({i["id"] for i in s.DECOR}),len(s.DECOR))
+
+    def test_v19_new_sets_test_mode_and_full_reset(self):
+        s.PAYMENT_MODE="test"
+        self.assertIn("response",self.callback(notification_type="order_status_change_test",item="winter_studio",item_price="19",order_id="205"))
+        self.assertNotIn("winter_studio",s.load_player(self.db,self.uid,self.now)["donation_owned"])
+        s.PAYMENT_MODE="live"
+        self.assertIn("response",self.callback(item="winter_studio",item_price="19",order_id="205"))
+        self.assertIn("response",self.callback(item="cash_50000",item_price="59",order_id="206"))
+        s.admin_action(self.db,self.uid,self.reset_command(),self.now)
+        p=s.load_player(self.db,self.uid,self.now)
+        self.assertEqual(p["cash"],500)
+        self.assertEqual(p["donation_owned"],[])
+        self.assertEqual(p["decor_owned"],[])
+        self.assertEqual(self.db.execute("SELECT COUNT(*) FROM donation_orders").fetchone()[0],3)
 
     def reset_command(self,scope="one",target=None,count=1,rid="77777777-7777-7777-7777-777777777777"):
         if target is None:target=self.uid if scope=="one" else ""
