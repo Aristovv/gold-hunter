@@ -1036,9 +1036,11 @@ def contest_init(db):
     db.execute("CREATE TABLE IF NOT EXISTS contest_meta(id INTEGER PRIMARY KEY, started INTEGER NOT NULL, done INTEGER NOT NULL DEFAULT 0)")
     db.execute("CREATE TABLE IF NOT EXISTS contest_scores(uid TEXT PRIMARY KEY, views INTEGER NOT NULL DEFAULT 0, subs INTEGER NOT NULL DEFAULT 0, pubs INTEGER NOT NULL DEFAULT 0, days INTEGER NOT NULL DEFAULT 0, last_day INTEGER NOT NULL DEFAULT -1, refs INTEGER NOT NULL DEFAULT 0, active_refs INTEGER NOT NULL DEFAULT 0, score INTEGER NOT NULL DEFAULT 0, place INTEGER NOT NULL DEFAULT 0)")
     db.execute("INSERT OR IGNORE INTO contest_meta(id,started) VALUES(1,?)",(int(time.time()),))
+    if "reached" not in {r["name"] for r in db.execute("PRAGMA table_info(contest_scores)")}:
+        db.execute("ALTER TABLE contest_scores ADD COLUMN reached REAL NOT NULL DEFAULT 0")
 def contest_vip(p):
     return bool(p.get("vip") or p.get("contest_vip_until",0)>time.time())
-def contest_refs(db,uid):
+def contest_refs(db,uid,now):
     if not uid.startswith("vk:"):return
     started=db.execute("SELECT started FROM contest_meta WHERE id=1").fetchone()[0]
     cols=db.execute("PRAGMA table_info(referral_rewards)").fetchall()
@@ -1048,18 +1050,19 @@ def contest_refs(db,uid):
     active=db.execute("SELECT COUNT(*) FROM referral_rewards WHERE uid=? AND reward_key LIKE 'friend:vk:%:100' AND "+stamp+">=? AND "+stamp+"<?",(uid,started,CONTEST_END)).fetchone()[0]
     db.execute("INSERT OR IGNORE INTO contest_scores(uid) VALUES(?)",(uid,))
     db.execute("UPDATE contest_scores SET refs=?,active_refs=? WHERE uid=?",(refs,active,uid))
-    db.execute("UPDATE contest_scores SET score=(views/1000)*20+(subs/100)*50+pubs*10+days*25+refs*100+active_refs*200 WHERE uid=?",(uid,))
+    expr="(views/1000)*20+(subs/100)*50+pubs*10+days*25+refs*100+active_refs*200"
+    db.execute("UPDATE contest_scores SET reached=CASE WHEN score<>"+expr+" THEN ? ELSE reached END,score="+expr+" WHERE uid=?",(now,uid))
 def contest_tick(db,uid,p,before,now):
     if not uid.startswith("vk:") or now>=CONTEST_END:return
     db.execute("INSERT OR IGNORE INTO contest_scores(uid) VALUES(?)",(uid,))
     day=int((now+10800)//86400)
     delta=[max(0,int(p.get(k,0))-int(before.get(k,0))) for k in ("views","subs","count")]
     db.execute("UPDATE contest_scores SET views=views+?,subs=subs+?,pubs=pubs+?,days=days+(last_day<>?),last_day=? WHERE uid=?",(*delta,day,day,uid))
-    contest_refs(db,uid)
+    contest_refs(db,uid,now)
     row=db.execute("SELECT inviter FROM referral_links WHERE invited=?",(uid,)).fetchone()
-    if row:contest_refs(db,row[0])
+    if row:contest_refs(db,row[0],now)
 def contest_rows(db):
-    return db.execute("SELECT s.*,c.data FROM contest_scores s JOIN creators c ON c.uid=s.uid WHERE s.score>0 AND NOT EXISTS(SELECT 1 FROM admin_bans b WHERE b.uid=s.uid) ORDER BY s.score DESC,s.uid LIMIT 100").fetchall()
+    return db.execute("SELECT s.*,c.data FROM contest_scores s JOIN creators c ON c.uid=s.uid WHERE s.score>0 AND NOT EXISTS(SELECT 1 FROM admin_bans b WHERE b.uid=s.uid) ORDER BY s.score DESC,s.reached ASC,s.uid LIMIT 100").fetchall()
 def contest_finalize(db,now):
     if now<CONTEST_END or db.execute("SELECT done FROM contest_meta WHERE id=1").fetchone()[0]:return
     for i,r in enumerate(contest_rows(db)[:10],1):
@@ -1077,7 +1080,7 @@ def contest_finalize(db,now):
 def public_contest(db,uid,now):
     rows=contest_rows(db)
     mine=db.execute("SELECT * FROM contest_scores WHERE uid=?",(uid,)).fetchone()
-    return dict(end=CONTEST_END,active=now<CONTEST_END,score=mine["score"] if mine else 0,place=mine["place"] if mine else 0,leaders=[dict(name=json.loads(r["data"])["name"],score=r["score"],mine=r["uid"]==uid,place=i) for i,r in enumerate(rows,1)],prizes=CONTEST_PRIZES,vip=CONTEST_VIP)
+    return dict(end=CONTEST_END,active=now<CONTEST_END,score=mine["score"] if mine else 0,place=mine["place"] if mine else 0,breakdown=dict(views=(mine["views"]//1000)*20,subs=(mine["subs"]//100)*50,pubs=mine["pubs"]*10,days=mine["days"]*25,refs=mine["refs"]*100,active_refs=mine["active_refs"]*200) if mine else {},leaders=[dict(name=json.loads(r["data"])["name"],vk_profile=vk_profile(r["uid"],json.loads(r["data"]).get("vk_profile")),score=r["score"],mine=r["uid"]==uid,place=i) for i,r in enumerate(rows,1)],prizes=CONTEST_PRIZES,vip=CONTEST_VIP)
 
 def init_db():
     with connect() as db:
