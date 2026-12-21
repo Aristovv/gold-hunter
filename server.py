@@ -239,6 +239,11 @@ PAYMENT_MODE=os.environ.get("BLOGGER_PAYMENT_MODE","off")
 PAYMENT_TEST_IDS=vk_ids(os.environ.get("BLOGGER_PAYMENT_TEST_IDS",""))|ADMIN_IDS
 
 DONATE_CATALOG=[
+    dict(id="cyber_studio",name="Киберстудия",desc="Четыре эксклюзивных предмета оформления.",price=119,decor=["cyber_hood","cyber_chair","cyber_light","cyber_wall"],vip=False,cash=0,color="#e253ef",collection="creator"),
+    dict(id="ocean_studio",name="Глубина океана",desc="Четыре эксклюзивных предмета оформления.",price=89,decor=["ocean_hood","ocean_chair","ocean_light","ocean_wall"],vip=False,cash=0,color="#40e3dd",collection="creator"),
+    dict(id="cash_150000",name="150 000 ₽",desc="150 000 ₽ на баланс канала.",price=449,decor=[],vip=False,cash=150000,color="#65d3ce"),
+    dict(id="cash_500000",name="500 000 ₽",desc="500 000 ₽ на баланс канала.",price=1299,decor=[],vip=False,cash=500000,color="#65d3ce"),
+    dict(id="cash_1000000",name="1 000 000 ₽",desc="1 000 000 ₽ на баланс канала.",price=2299,decor=[],vip=False,cash=1000000,color="#65d3ce"),
     dict(id="vip_forever",name="VIP навсегда",desc="Значок VIP в профиле и рейтинге, эксклюзивная толстовка.",price=99,decor=["vip_hood"],vip=True,cash=0,color="#9b78e9"),
     dict(id="neon_studio",name="Неоновая студия",desc="Эксклюзивное кресло и постер — только оформление.",price=39,decor=["vip_chair","vip_wall"],vip=False,cash=0,color="#56c4cb"),
     dict(id="ice_studio",name="Северное сияние",desc="Мятная подсветка и холодный неоновый постер.",price=29,decor=["vip_light","vip_aurora"],vip=False,cash=0,color="#84e0bc"),
@@ -285,12 +290,26 @@ PROFILE_ITEMS.extend([
     dict(id="frame_storm",slot="frame",name="Гроза",desc="Электрические разряды",price=99),
     dict(id="frame_sakura",slot="frame",name="Сакура",desc="Цветущие ветви",price=79),
 ])
+PROFILE_ITEMS.extend([
+    dict(id="title_media_star",slot="title",name="Звезда интернета",desc="Эксклюзивный титул профиля",price=39),
+    dict(id="title_media_boss",slot="title",name="Медиамагнат",desc="Эксклюзивный титул профиля",price=99),
+    dict(id="title_viral",slot="title",name="Король хайпа",desc="Эксклюзивный титул профиля",price=69),
+    dict(id="title_creator_elite",slot="title",name="Элита контента",desc="Эксклюзивный титул профиля",price=79),
+])
 PASS_SKU="pass_winter_2027"
 DONATE_CATALOG.extend([dict(id=i["id"],name=i["name"],desc=i["desc"],price=i["price"],
     decor=[],vip=False,cash=0,color="#78d8e6",profile_slot=i["slot"]) for i in PROFILE_ITEMS if i["price"] is not None])
 DONATE_CATALOG.append(dict(id=PASS_SKU,name="Зимний пропуск",desc="Премиальная дорожка из 30 уровней",price=149,
     decor=[],vip=False,cash=0,color="#a4e7ed",season_pass=True))
 DECOR.extend([
+    dict(id="cyber_hood",slot="hood",name="Толстовка «Киберстудия»",color="#7639bd",price=None,followers=0),
+    dict(id="cyber_chair",slot="chair",name="Кресло «Киберстудия»",color="#323c78",price=None,followers=0),
+    dict(id="cyber_light",slot="light",name="Подсветка «Киберстудия»",color="#e253ef",price=None,followers=0),
+    dict(id="cyber_wall",slot="wall",name="Постер «Киберстудия»",color="#6e5bea",price=None,followers=0),
+    dict(id="ocean_hood",slot="hood",name="Толстовка «Глубина океана»",color="#176d94",price=None,followers=0),
+    dict(id="ocean_chair",slot="chair",name="Кресло «Глубина океана»",color="#245a70",price=None,followers=0),
+    dict(id="ocean_light",slot="light",name="Подсветка «Глубина океана»",color="#40e3dd",price=None,followers=0),
+    dict(id="ocean_wall",slot="wall",name="Постер «Глубина океана»",color="#258eaf",price=None,followers=0),
     dict(id="pass_winter_wall",slot="wall",name="Постер «Полярная ночь»",color="#99dce9",price=None,followers=0),
     dict(id="pass_winter_hood",slot="hood",name="Толстовка «Полярный свет»",color="#5596bd",price=None,followers=0),
     dict(id="vip_hood",slot="hood",name="VIP: лаванда",color="#a28ae8",price=None,followers=0),
