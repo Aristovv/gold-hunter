@@ -630,6 +630,39 @@ console.log('Version 14 promotions, gifts and news render tests passed.');
  assert(store21.includes('Рамки аватара')&&store21.includes('Стиль никнейма')&&store21.includes('data-item="frame_neon"')&&store21.includes('149 голосов'));
  assert(!store21.includes('data-item="pass_winter_2027"'));
  console.log('Version 21 appearance, seasonal pass and purchase render tests passed.');
+ vm.runInContext('closeModal();resetAdmin()',context);
+ state.admin=true;state.admin_auth='vk';
+ resetDashboard.donation_catalog=[
+  {id:'vip_forever',name:'VIP навсегда',cash:0,available:true},
+  {id:'cash_5000',name:'5 000 ₽',cash:5000,available:true},
+  {id:'frame_fire',name:'Пламя',cash:0,profile_slot:'frame',available:true},
+  {id:'nick_rainbow',name:'Радуга',cash:0,profile_slot:'nick',available:true},
+  {id:'pass_winter_2027',name:'Зимний пропуск',cash:0,season_pass:true,available:true}
+ ];
+ resetDashboard.users[0].donation_owned=['vip_forever'];
+ requests=[];
+ context.fetch=async (url,options)=>{
+   const req=JSON.parse(options.body);requests.push(req);
+   return {ok:true,json:async()=>req.action==='state'?state:resetDashboard};
+ };
+ await vm.runInContext('showAdmin()',context);
+ await vm.runInContext('adminClick("admin_select",{dataset:{item:"vk:100"}})',context);
+ let grantPanel=document.getElementById('modal-body').innerHTML;
+ assert(grantPanel.includes('Выдать донат')&&grantPanel.includes('value="vip_forever" disabled')&&grantPanel.includes('value="all_catalog"')&&grantPanel.includes('value="pass_winter_2027"'));
+ document.getElementById('admin-donate-sku').value='all_catalog';
+ document.getElementById('admin-donate-reason').value='Тест выдачи';
+ await vm.runInContext('adminClick("admin_donate_prepare",{})',context);
+ assert.strictEqual(requests.length,1);
+ grantPanel=document.getElementById('modal-body').innerHTML;
+ assert(grantPanel.includes('Подтвердить операцию?')&&grantPanel.includes('без оплаты')&&grantPanel.includes('5')&&grantPanel.includes('Зимний пропуск'));
+ assert(!grantPanel.includes('VIP навсегда'));
+ await vm.runInContext('adminClick("admin_confirm",{})',context);
+ assert.strictEqual(requests[1].action,'admin_donation_grant');
+ assert.strictEqual(requests[1].target,'vk:100');assert.strictEqual(requests[1].sku,'all_catalog');
+ assert.strictEqual(requests[1].reason,'Тест выдачи');
+ assert.strictEqual(requests[1].request_id.length,36);
+ console.log('Version 22 admin donation grant confirmation and request tests passed.');
+
 
 
 

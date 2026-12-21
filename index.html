@@ -376,6 +376,7 @@ header .brand-icon{background-image:url(data:image/webp;base64,UklGRjYJAABXRUJQV
 .donate-equip{width:100%;margin-top:8px;text-align:center;padding:8px;color:#bdf1e6;border:1px solid #74b7af55;border-radius:10px;background:#213e4b;font-size:12px;font-weight:750}.donate-foot{margin:15px 2px;color:#a8c4ce;line-height:1.5}.donate-history h3{margin-bottom:5px}
 @media(min-width:650px){.donate-cash-grid{grid-template-columns:repeat(4,minmax(0,1fr))}}
 @media(max-width:350px){.donate-vip-top{padding:14px 12px 9px}.donate-vip-top h3{font-size:22px}.donate-cash-grid{gap:7px}.donate-cash-card{padding:10px 8px}.donate-cash-card h4{font-size:20px}.donate-item .donate-buy-btn{min-width:76px}.donate-icon{width:38px}.donate-includes{grid-template-columns:1fr}}
+.admin-donation-panel{display:flex;flex-direction:column;gap:8px;padding:13px;border:1px solid #6abfb6;border-radius:12px;background:#1a3c48}.admin-donation-panel h3{margin:0;color:#aff2e4}.admin-donation-panel p{margin:0;line-height:1.45}.admin-donation-panel button{width:100%;margin-top:3px}
 .admin-reset-panel{border:1px solid #ad5664}.admin-reset-panel h3{color:#ffabb7}.admin-danger{background:#a83e51;color:#fff;font-weight:800;border:1px solid #da7483;border-radius:12px;padding:12px 14px}.admin-danger:disabled{opacity:.5}.admin-reset-panel input{margin-top:8px}
 .admin-wide{width:100%;margin-top:12px}.admin-stat h2{margin:4px 0 0}.admin-user{display:flex;text-align:left;align-items:center;gap:8px;width:100%;color:var(--ink);background:transparent;padding:12px 4px;border-bottom:1px solid var(--line);border-radius:0}.admin-user.selected{background:#324d50;border-radius:10px;padding:12px 8px}.admin-user small,.admin-line small{display:block;color:var(--muted);font-size:11px;overflow-wrap:anywhere}.admin-line{padding:10px 0;border-bottom:1px solid var(--line);overflow-wrap:anywhere}.admin-edit{display:flex;flex-direction:column;gap:10px}.admin-edit select,.admin-edit input,#admin-key{width:100%;padding:11px;border:1px solid var(--line);background:var(--sub);color:var(--ink);border-radius:10px;font:inherit}.admin-edit a{color:var(--accent)}.admin-confirm{border:1px solid #62e4d775;border-radius:12px;padding:12px}.admin-confirm p{margin:7px 0}
 @media(max-width:350px){.shop-switch button{font-size:10px}}
@@ -1258,6 +1259,21 @@ function adminResetPanel(scope,selected,d){
  (pending?'<div class="admin-confirm"><strong>'+esc(pending.label)+'</strong><p class="tiny">'+esc(pending.reason)+'</p><label for="admin-reset-confirmation">Введи '+esc(pending.phrase)+'</label><input id="admin-reset-confirmation" autocomplete="off" placeholder="'+esc(pending.phrase)+'"><div class="split"><button class="secondary" data-action="admin_cancel">Отмена</button><button class="admin-danger" data-action="admin_reset_commit" '+(adminBusy?'disabled':'')+'>Обнулить</button></div></div>':
  '<input id="admin-reset-reason-'+scope+'" maxlength="200" placeholder="Причина сброса (обязательно)"><button class="admin-danger admin-wide" data-action="admin_reset_prepare" data-item="'+scope+'" '+(!count||adminBusy?'disabled':'')+'>Обнулить '+(all?'всех игроков':'игрока')+'</button>')+'</div>';
 }
+function adminDonationPanel(d,selected){
+ const catalog=d.donation_catalog||[];
+ if(!catalog.length||adminPending)return '';
+ const owned=new Set(selected.donation_owned||[]),available=catalog.filter(i=>i.available);
+ const amount=available.reduce((sum,i)=>sum+i.cash,0);
+ const left=available.filter(i=>!i.cash&&!owned.has(i.id)).length;
+ const group=(title,items)=>items.length?'<optgroup label="'+esc(title)+'">'+items.map(i=>'<option value="'+esc(i.id)+'" '+(!i.available||(!i.cash&&owned.has(i.id))?'disabled':'')+'>'+esc(i.name)+(i.cash?' · '+number(i.cash)+' игровых ₽':!i.available?' · сезон завершён':owned.has(i.id)?' · уже есть':'')+'</option>').join('')+'</optgroup>':'';
+ return '<div class="admin-donation-panel"><h3>🎁 Выдать донат</h3><p class="tiny">Без списания голосов ВК. Выбирай отдельный товар или весь доступный каталог. Уже имеющиеся предметы не повторяются, деньги начисляются каждый раз.</p><label class="tiny" for="admin-donate-sku">Товар</label><select id="admin-donate-sku"><option value="">Выбери товар…</option><optgroup label="Массовая выдача"><option value="all_items" '+(!left?'disabled':'')+'>Все предметы, VIP и Premium ('+number(left)+' новых)</option><option value="all_catalog" '+(!left&&!amount?'disabled':'')+'>Весь донат + '+number(amount)+' игровых ₽</option></optgroup>'+
+ group('VIP и оформление студии',catalog.filter(i=>!i.cash&&!i.profile_slot&&!i.season_pass))+
+ group('Игровые рубли',catalog.filter(i=>i.cash))+
+ group('Рамки аватара',catalog.filter(i=>i.profile_slot==='frame'))+
+ group('Никнеймы',catalog.filter(i=>i.profile_slot==='nick'))+
+ group('Сезонный пропуск',catalog.filter(i=>i.season_pass))+
+ '</select><input id="admin-donate-reason" maxlength="200" placeholder="Причина выдачи (обязательно)"><button class="primary" data-action="admin_donate_prepare" '+(adminBusy?'disabled':'')+'>Выдать донат</button></div>';
+}
 function drawAdmin(){
  if(modalMode!=='admin')return;
  const d=adminData;const selected=d?.users.find(u=>u.id===adminSelected);
@@ -1273,7 +1289,7 @@ function drawAdmin(){
  '<div class="split"><button class="secondary" data-action="admin_prev" '+(d.page===0?'disabled':'')+'>‹</button><span class="tiny">Страница '+number(d.page+1)+' · '+number(d.total)+' игроков</span><button class="secondary" data-action="admin_next" '+((d.page+1)*20>=d.total?'disabled':'')+'>›</button></div></div>'+
  (selected?'<div class="card admin-edit"><div class="split"><h3>Управление игроком</h3><a href="https://vk.com/id'+esc(selected.id.slice(3))+'" target="_blank" rel="noopener noreferrer">ВК ↗</a></div><strong>'+esc(selected.name)+' · '+esc(selected.id)+'</strong><div class="tiny">Баланс '+money(selected.cash)+' · '+number(selected.subs)+' подп. · '+number(selected.energy)+' эн.</div>'+
  (adminPending&&adminPending.cmd!=='admin_reset'?'<div class="admin-confirm"><strong>Подтвердить операцию?</strong><p>'+esc(adminPending.label)+'</p><p class="tiny">'+esc(adminPending.reason)+'</p><div class="split"><button class="secondary" data-action="admin_cancel">Отмена</button><button class="primary" data-action="admin_confirm" '+(adminBusy?'disabled':'')+'>Подтвердить</button></div></div>':
- '<label class="tiny" for="admin-field">Что изменить</label><select id="admin-field"><option value="cash">Игровые рубли</option><option value="subs">Подписчики</option><option value="energy">Энергия</option></select><input id="admin-delta" type="number" step="1" placeholder="Количество: +500 или −500"><input id="admin-reason" maxlength="200" placeholder="Причина (обязательно)"><div class="split"><button class="secondary" data-action="admin_adjust">Изменить</button><button class="secondary" data-action="'+(selected.banned?'admin_unban':'admin_ban')+'">'+(selected.banned?'Разблокировать':'Заблокировать')+'</button></div>')+'</div>'+adminResetPanel('one',selected,d):'')+
+ '<label class="tiny" for="admin-field">Что изменить</label><select id="admin-field"><option value="cash">Игровые рубли</option><option value="subs">Подписчики</option><option value="energy">Энергия</option></select><input id="admin-delta" type="number" step="1" placeholder="Количество: +500 или −500"><input id="admin-reason" maxlength="200" placeholder="Причина (обязательно)"><div class="split"><button class="secondary" data-action="admin_adjust">Изменить</button><button class="secondary" data-action="'+(selected.banned?'admin_unban':'admin_ban')+'">'+(selected.banned?'Разблокировать':'Заблокировать')+'</button></div>')+adminDonationPanel(d,selected)+'</div>'+adminResetPanel('one',selected,d):'')+
  adminResetPanel('all',null,d)+
  '<div class="card"><h3>Последние покупки</h3>'+ (d.purchases.length?d.purchases.map(o=>'<div class="admin-line"><b>'+esc(o.receiver)+' · '+esc(o.sku)+'</b><small>'+voteLabel(o.price)+' · '+(o.mode==='test'?'тест · ':'')+(o.state==='refunded'?'возврат':'подтверждено')+'</small></div>').join(''):'<p class="tiny">Покупок пока нет.</p>')+'</div><div class="card"><h3>Журнал действий</h3>'+(d.audit.length?d.audit.map(a=>'<div class="admin-line"><b>'+esc(a.operator)+' → '+esc(a.target)+'</b><small>'+esc(a.action)+' · '+esc(a.reason)+'</small><small>'+new Date(a.created*1000).toLocaleString('ru-RU')+'</small></div>').join(''):'<p class="tiny">Нет действий.</p>')+'</div><button class="secondary admin-wide" data-action="admin_logout">' +(vkAdminMode()?'Закрыть админку':'Выйти из админки')+'</button>';
 }
@@ -1307,6 +1323,18 @@ async function adminClick(a,b){
  if(a==='admin_search'){adminSelected='';adminPending=null;await adminFetch('admin_dashboard',{query:$('admin-search').value,page:0});return}
  if(a==='admin_reload'||a==='admin_prev'||a==='admin_next'){adminSelected='';adminPending=null;await adminFetch('admin_dashboard',{page:adminData.page+(a==='admin_next'?1:a==='admin_prev'?-1:0)});return}
  if(a==='admin_cancel'){adminPending=null;drawAdmin();return}
+ if(a==='admin_donate_prepare'){
+  const selected=adminData?.users.find(u=>u.id===adminSelected),catalog=adminData?.donation_catalog||[];
+  if(!selected)return;
+  const sku=$('admin-donate-sku').value,reason=$('admin-donate-reason').value.trim(),owned=new Set(selected.donation_owned||[]);
+  const items=sku==='all_items'||sku==='all_catalog'?catalog.filter(i=>i.available&&(sku==='all_catalog'||!i.cash)&&(i.cash||!owned.has(i.id))):catalog.filter(i=>i.id===sku&&i.available&&(i.cash||!owned.has(i.id)));
+  if(!items.length){toast('Выбери доступный товар.',true);return}
+  if(reason.length<3||reason.length>200){toast('Укажи причину выдачи (3–200 символов).',true);return}
+  const amount=items.reduce((sum,i)=>sum+i.cash,0),labels=items.filter(i=>!i.cash).map(i=>i.name);
+  if(amount)labels.push(number(amount)+' игровых ₽');
+  adminPending={cmd:'admin_donation_grant',args:{target:selected.id,sku,reason,request_id:crypto.randomUUID()},label:'Выдать '+selected.name+' · '+selected.id+': '+labels.join(', ')+' (без оплаты)',reason};
+  drawAdmin();document.querySelector('.admin-confirm')?.scrollIntoView?.({block:'center'});return;
+ }
  if(a==='admin_reset_prepare'){
   const scope=b.dataset.item,all=scope==='all',selected=adminData?.users.find(u=>u.id===adminSelected);
   if(!adminData?.reset_available||(!all&&scope!=='one')||(!all&&!selected))return;

@@ -362,7 +362,7 @@ class GameTest(unittest.TestCase):
         s.refresh(self.p,self.now+2)
         self.assertTrue(self.p["notices"][0]["read"])
         state=s.public_state(self.db,self.uid,self.p,self.now)
-        self.assertEqual(state["version"],19)
+        self.assertEqual(state["version"],22)
         self.assertEqual(sum(a["earned"] for a in state["plaques"]),2)
 
     def test_v9_view_alerts_and_stable_comments(self):
@@ -971,7 +971,7 @@ class PaymentAdminTest(unittest.TestCase):
         GameTest.tearDown(self)
 
     def callback(self,**params):
-        fields=dict(notification_type="order_status_change",app_id=s.APP_ID,user_id="100",receiver_id="100",order_id="123",status="chargeable",item="cash_5000",item_price="10",**{})
+        fields=dict(notification_type="order_status_change",app_id=s.APP_ID,user_id="100",receiver_id="100",order_id="123",status="chargeable",item="cash_5000",item_price="29",**{})
         fields.update(params)
         fields["sig"]=hashlib.md5(("".join(k+"="+v for k,v in sorted(fields.items()))+s.PAYMENT_SECRET).encode()).hexdigest()
         return s.payment_callback(self.db,fields,self.now)
@@ -997,7 +997,7 @@ class PaymentAdminTest(unittest.TestCase):
 
     def test_orders_replay_refund_and_debt(self):
         quote=self.callback(notification_type="get_item")
-        self.assertEqual(quote["response"]["price"],10)
+        self.assertEqual(quote["response"]["price"],29)
         self.assertIn("error",self.callback(item_price="1"))
         receipt=self.callback()
         self.assertIn("response",receipt)
@@ -1015,16 +1015,56 @@ class PaymentAdminTest(unittest.TestCase):
         self.assertEqual((player["cash"],player["donation_debt"]),(0,4870))
         self.assertIn("error",self.callback(order_id="124"))
 
+    def test_v20_reprice_preserves_legacy_receipts_and_entitlements(self):
+        # Create actual v19 receipts using the old prices, then switch to v20.
+        price_map={"cash_5000":(10,29),"vip_forever":(15,99),"winter_studio":(19,79)}
+        items={sku:s.lookup(s.DONATE_CATALOG,sku) for sku in price_map}
+        receipts={}
+        try:
+            for n,(sku,(old,new)) in enumerate(price_map.items(),start=401):
+                items[sku]["price"]=old
+                receipts[sku]=self.callback(item=sku,item_price=str(old),order_id=str(n))
+                self.assertIn("response",receipts[sku])
+        finally:
+            for sku,(old,new) in price_map.items():items[sku]["price"]=new
+        player=s.load_player(self.db,self.uid,self.now)
+        self.assertEqual(player["cash"],5500)
+        self.assertTrue(player["vip"])
+        self.assertIn("winter_studio",player["donation_owned"])
+        catalog=s.public_donation(self.db,self.uid,player)
+        owned={i["id"]:i for i in catalog["catalog"]}
+        self.assertTrue(owned["vip_forever"]["owned"])
+        self.assertTrue(owned["winter_studio"]["owned"])
+        self.assertEqual(owned["vip_forever"]["price"],99)
+        self.assertEqual({r["sku"]:r["price"] for r in catalog["orders"]},{k:v[0] for k,v in price_map.items()})
+        for n,(sku,(old,new)) in enumerate(price_map.items(),start=401):
+            self.assertEqual(self.callback(item=sku,item_price=str(old),order_id=str(n)),receipts[sku])
+            self.assertIn("error",self.callback(item=sku,item_price=str(new),order_id=str(n)))
+            self.assertIn("error",self.callback(item=sku,item_price=str(old),order_id=str(n+100)))
+        s.PAYMENT_MODE="off"
+        for n,(sku,(old,new)) in enumerate(price_map.items(),start=401):
+            self.assertEqual(self.callback(item=sku,item_price=str(old),order_id=str(n),status="refunded"),receipts[sku])
+        player=s.load_player(self.db,self.uid,self.now)
+        self.assertEqual(player["cash"],500)
+        self.assertFalse(player["vip"])
+        self.assertEqual(player["donation_owned"],[])
+        s.PAYMENT_MODE="live"
+        for n,(sku,(old,new)) in enumerate(price_map.items(),start=601):
+            quote=self.callback(notification_type="get_item",item=sku)
+            self.assertEqual(quote["response"]["price"],new)
+            self.assertIn("error",self.callback(item=sku,item_price=str(old),order_id=str(n)))
+            self.assertIn("response",self.callback(item=sku,item_price=str(new),order_id=str(n)))
+
     def test_vip_and_cosmetics(self):
-        receipt=self.callback(item="vip_forever",item_price="15")
+        receipt=self.callback(item="vip_forever",item_price="99")
         self.assertIn("response",receipt)
         p=s.load_player(self.db,self.uid,self.now)
         self.assertTrue(p["vip"])
         self.assertIn("vip_hood",p["decor_owned"])
-        self.assertIn("error",self.callback(order_id="124",item="vip_forever",item_price="15"))
+        self.assertIn("error",self.callback(order_id="124",item="vip_forever",item_price="99"))
         s.action(self.db,self.uid,p,dict(action="decor_equip",item="vip_hood"),self.now)
         s.save_player(self.db,self.uid,p)
-        self.assertEqual(self.callback(item="vip_forever",item_price="15",status="refunded"),receipt)
+        self.assertEqual(self.callback(item="vip_forever",item_price="99",status="refunded"),receipt)
         p=s.load_player(self.db,self.uid,self.now)
         self.assertFalse(p["vip"]);self.assertNotIn("vip_hood",p["decor_owned"]);self.assertNotIn("hood",p["decor_equipped"])
         with self.assertRaises(s.GameError):s.action(self.db,self.uid,p,dict(action="decor_buy",item="vip_hood"),self.now)
@@ -1067,10 +1107,10 @@ class PaymentAdminTest(unittest.TestCase):
         s.admin_action(self.db,self.uid,dict(action="admin_unban",target=uid,reason="Проверено",request_id="44444444-4444-4444-4444-444444444444"),self.now)
         self.assertFalse(s.banned(self.db,uid))
 
-    def test_v19_currency_bonus_prices_and_refund(self):
-        old={i["id"]:i["price"] for i in s.DONATE_CATALOG}
-        self.assertEqual({sku:old[sku] for sku in ("vip_forever","neon_studio","ice_studio","cash_5000","cash_20000")},{"vip_forever":15,"neon_studio":9,"ice_studio":7,"cash_5000":10,"cash_20000":29})
-        for sku,price,amount,bonus,order in (("cash_30000","39",30000,5000,"201"),("cash_50000","59",50000,10000,"202")):
+    def test_currency_bonus_prices_and_refund(self):
+        catalog={i["id"]:i["price"] for i in s.DONATE_CATALOG if not i.get("profile_slot") and not i.get("season_pass")}
+        self.assertEqual(catalog,{"vip_forever":99,"neon_studio":39,"ice_studio":29,"cash_5000":29,"cash_20000":89,"cash_30000":119,"cash_50000":179,"creator_studio":99,"winter_studio":79})
+        for sku,price,amount,bonus,order in (("cash_30000","119",30000,5000,"201"),("cash_50000","179",50000,10000,"202")):
             before=s.load_player(self.db,self.uid,self.now)["cash"]
             item=s.lookup(s.DONATE_CATALOG,sku)
             self.assertEqual((item["cash"],item["bonus_cash"]),(amount,bonus))
@@ -1086,7 +1126,7 @@ class PaymentAdminTest(unittest.TestCase):
             self.assertEqual(s.load_player(self.db,self.uid,self.now)["cash"],before)
 
     def test_v19_collections_paid_only_unique_equippable_and_refundable(self):
-        for sku,price,order in (("creator_studio","24","203"),("winter_studio","19","204")):
+        for sku,price,order in (("creator_studio","99","203"),("winter_studio","79","204")):
             product=s.lookup(s.DONATE_CATALOG,sku)
             self.assertEqual(len(product["decor"]),4)
             self.assertEqual({s.lookup(s.DECOR,key)["slot"] for key in product["decor"]},{"hood","chair","light","wall"})
@@ -1111,11 +1151,11 @@ class PaymentAdminTest(unittest.TestCase):
 
     def test_v19_new_sets_test_mode_and_full_reset(self):
         s.PAYMENT_MODE="test"
-        self.assertIn("response",self.callback(notification_type="order_status_change_test",item="winter_studio",item_price="19",order_id="205"))
+        self.assertIn("response",self.callback(notification_type="order_status_change_test",item="winter_studio",item_price="79",order_id="205"))
         self.assertNotIn("winter_studio",s.load_player(self.db,self.uid,self.now)["donation_owned"])
         s.PAYMENT_MODE="live"
-        self.assertIn("response",self.callback(item="winter_studio",item_price="19",order_id="205"))
-        self.assertIn("response",self.callback(item="cash_50000",item_price="59",order_id="206"))
+        self.assertIn("response",self.callback(item="winter_studio",item_price="79",order_id="205"))
+        self.assertIn("response",self.callback(item="cash_50000",item_price="179",order_id="206"))
         s.admin_action(self.db,self.uid,self.reset_command(),self.now)
         p=s.load_player(self.db,self.uid,self.now)
         self.assertEqual(p["cash"],500)
@@ -1130,7 +1170,7 @@ class PaymentAdminTest(unittest.TestCase):
 
     def test_full_reset_one_and_paid_entitlements(self):
         old_cash_order=self.callback()
-        old_vip_order=self.callback(order_id="124",item="vip_forever",item_price="15")
+        old_vip_order=self.callback(order_id="124",item="vip_forever",item_price="99")
         p=s.load_player(self.db,self.uid,self.now)
         p.update(name="Канал",subs=12500,views=200000,likes=1200,gear=4,count=5,energy=18,
                  posts=[{"id":"old"}],milestones=[100],vk_profile={"id":"100","first_name":"Тест","last_name":"Игрок","photo_200":""})
@@ -1165,8 +1205,8 @@ class PaymentAdminTest(unittest.TestCase):
         self.assertEqual(self.callback(),old_cash_order)
         self.assertEqual(self.callback(status="refunded"),old_cash_order)
         self.assertEqual(s.load_player(self.db,self.uid,self.now)["cash"],700)
-        self.assertIn("response",self.callback(order_id="125",item="vip_forever",item_price="15"))
-        self.assertEqual(self.callback(order_id="124",item="vip_forever",item_price="15",status="refunded"),old_vip_order)
+        self.assertIn("response",self.callback(order_id="125",item="vip_forever",item_price="99"))
+        self.assertEqual(self.callback(order_id="124",item="vip_forever",item_price="99",status="refunded"),old_vip_order)
         self.assertTrue(s.load_player(self.db,self.uid,self.now)["vip"])
         self.assertEqual(self.db.execute("SELECT COUNT(*) FROM admin_log").fetchone()[0],1)
 
