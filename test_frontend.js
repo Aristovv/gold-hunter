@@ -343,8 +343,8 @@ if(process.env.STUDIO_QA_DIR){
 console.log('Version 12 render tests passed.');
 state.version=13;state.admin=false;state.player.vip=true;
 state.donation={mode:'off',debt:0,catalog:[
- {id:'vip_forever',name:'VIP навсегда',desc:'Толстовка',price:15,vip:true,cash:0,color:'#9b78e9',owned:false,decor:['vip_hood']},
- {id:'cash_5000',name:'5 000 ₽',desc:'Игровые рубли',price:10,vip:false,cash:5000,color:'#60c5a5',owned:false,decor:[]}
+ {id:'vip_forever',name:'VIP навсегда',desc:'Толстовка',price:99,vip:true,cash:0,color:'#9b78e9',owned:false,decor:['vip_hood']},
+ {id:'cash_5000',name:'5 000 ₽',desc:'Игровые рубли',price:29,vip:false,cash:5000,color:'#60c5a5',owned:false,decor:[]}
 ],orders:[]};
 vm.runInContext('tab="shop";shopMode="donate";render()',context);
 let donationHtml=document.getElementById('main').innerHTML;
@@ -353,7 +353,7 @@ assert(donationHtml.includes('data-item="vip_forever" disabled'));
 state.donation.mode='live';
 vm.runInContext('render()',context);
 donationHtml=document.getElementById('main').innerHTML;
-assert(donationHtml.includes('15 голосов'));
+assert(donationHtml.includes('99 голосов'));
 assert(!donationHtml.includes('data-item="vip_forever" disabled'));
 state.donation.catalog[0].owned=true;
 vm.runInContext('render()',context);
@@ -549,7 +549,7 @@ console.log('Version 14 promotions, gifts and news render tests passed.');
  vm.runInContext('closeModal()',context);
  console.log('Version 18 full reset confirmation and request tests passed.');
 
- state.version=19;state.admin=false;state.winter.active=true;
+ state.version=20;state.admin=false;state.winter.active=true;
  const setItems=[
  ['creator','hood','Толстовка «Creator»','#1b8c93'],['creator','chair','Кресло «Creator»','#367d85'],
  ['creator','light','Бирюзовый неон','#79f0db'],['creator','wall','Постер «Хайп»','#63dfd0'],
@@ -558,11 +558,11 @@ console.log('Version 14 promotions, gifts and news render tests passed.');
  ].map(([collection,slot,name,color])=>({id:collection+'_'+slot,slot,name,color,price:null,followers:0}));
  state.decor_items.push(...setItems);
  state.donation.catalog.push(
- {id:'cash_20000',name:'20 000 ₽',price:29,cash:20000,decor:[]},
- {id:'cash_30000',name:'30 000 ₽',price:39,cash:30000,bonus_cash:5000,decor:[]},
- {id:'cash_50000',name:'50 000 ₽',price:59,cash:50000,bonus_cash:10000,decor:[]},
- {id:'creator_studio',name:'Creator Studio',price:24,cash:0,collection:'creator',decor:setItems.slice(0,4).map(x=>x.id)},
- {id:'winter_studio',name:'Зимняя сказка',price:19,cash:0,collection:'winter',decor:setItems.slice(4).map(x=>x.id)}
+ {id:'cash_20000',name:'20 000 ₽',price:89,cash:20000,decor:[]},
+ {id:'cash_30000',name:'30 000 ₽',price:119,cash:30000,bonus_cash:5000,decor:[]},
+ {id:'cash_50000',name:'50 000 ₽',price:179,cash:50000,bonus_cash:10000,decor:[]},
+ {id:'creator_studio',name:'Creator Studio',price:99,cash:0,collection:'creator',decor:setItems.slice(0,4).map(x=>x.id)},
+ {id:'winter_studio',name:'Зимняя сказка',price:79,cash:0,collection:'winter',decor:setItems.slice(4).map(x=>x.id)}
  );
  state.donation.mode='off';
  const beforeDecor=JSON.stringify([state.player.decor_owned,state.player.decor_equipped]);
@@ -570,7 +570,7 @@ console.log('Version 14 promotions, gifts and news render tests passed.');
  const shop19=document.getElementById('main').innerHTML;
  assert(shop19.includes('Зимняя коллекция')&&shop19.includes('Creator Studio')&&shop19.includes('Зимняя сказка'));
  for(const item of state.donation.catalog)assert(shop19.includes('data-item="'+item.id+'" disabled'));
- assert(shop19.includes('39 голосов')&&shop19.includes('59 голосов')&&shop19.includes('24 голоса')&&shop19.includes('19 голосов'));
+ assert(shop19.includes('119 голосов')&&shop19.includes('179 голосов')&&shop19.includes('99 голосов')&&shop19.includes('79 голосов')&&shop19.includes('89 голосов')&&shop19.includes('29 голосов'));
  assert(shop19.includes('donate-bonus">+'+vm.runInContext('money(5000)',context)));
  assert(shop19.includes('donate-bonus">+'+vm.runInContext('money(10000)',context)));
  for(const item of setItems)assert(shop19.includes(item.name));
@@ -587,6 +587,50 @@ console.log('Version 14 promotions, gifts and news render tests passed.');
  assert(owned19.includes('Открыть оформление →'));
  assert(owned19.includes('Тестовый режим · игровой баланс не изменяется'));
  console.log('Version 19 donation cards, bonuses, collection previews and purchase states passed.');
+ // V21: profile appearance and both season-pass tracks, using synthetic players.
+ state.version=21;state.donation.mode='live';
+ state.profile_items=[
+ {id:'frame_fire',slot:'frame',name:'Огонь',desc:'Анимация',price:49,owned:true},
+ {id:'frame_neon',slot:'frame',name:'Неон',desc:'Анимация',price:69,owned:false},
+ {id:'nick_teal',slot:'nick',name:'Бирюзовый',desc:'Стиль',price:29,owned:true},
+ {id:'frame_aurora',slot:'frame',name:'Полярная звезда',desc:'Награда',price:null,owned:false}
+ ];
+ state.player.appearance={frame:'frame_fire',nick:'nick_teal'};
+ state.donation.catalog.push(
+ {id:'frame_fire',name:'Огонь',price:49,profile_slot:'frame',owned:true,cash:0,decor:[]},
+ {id:'frame_neon',name:'Неон',price:69,profile_slot:'frame',owned:false,cash:0,decor:[]},
+ {id:'nick_teal',name:'Бирюзовый',price:29,profile_slot:'nick',owned:true,cash:0,decor:[]},
+ {id:'pass_winter_2027',name:'Зимний пропуск',price:149,season_pass:true,owned:false,cash:0,decor:[],available:true});
+ state.season_pass={xp:60,level:2,max_level:30,step:30,active:true,claim_open:true,end:1799614800,claim_end:1800219600,premium:false,sku:'pass_winter_2027',price:149,available:2,
+ rows:Array.from({length:30},(_,i)=>({level:i+1,free:{cash:110+i*10,claimed:false,unlocked:i<2,claimable:i<2},premium:i===29?{profile:'frame_aurora',name:'Полярная звезда',claimed:false,unlocked:false,claimable:false}:{cash:220+i*20,claimed:false,unlocked:false,claimable:false}}))};
+ state.ranking[0].appearance={...state.player.appearance};
+ vm.runInContext('closeModal();tab="home";render()',context);
+ const main21=document.getElementById('main').innerHTML;
+ assert(main21.includes('pf-frame_fire')&&main21.includes('pf-nick_teal')&&main21.includes('data-action="pass_open"'));
+ vm.runInContext('tab="profile";render();showAppearance()',context);
+ assert(document.getElementById('main').innerHTML.includes('data-action="appearance_open"'));
+ const profile21=document.getElementById('modal-body').innerHTML;
+ assert(profile21.includes('data-action="appearance_reset"')&&profile21.includes('Установлено')&&profile21.includes('69 голосов')&&profile21.includes('В пропуске'));
+ vm.runInContext('closeModal();tab="rank";rankMode="subs";render()',context);
+ let rank21=document.getElementById('main').innerHTML;
+ assert(rank21.includes('pf-frame_fire')&&rank21.includes('pf-nick_teal')&&rank21.includes('Иван Иванов'));
+ const unsafeRank=vm.runInContext('rankCard({id:"demo:100",name:"<script>",place:4,subs:0,appearance:{frame:"invalid-style",nick:"invalid-style"}})',context);
+ assert(!unsafeRank.includes('invalid-style')&&!unsafeRank.includes('<script>')&&unsafeRank.includes('&lt;script&gt;'));
+ vm.runInContext('showPass()',context);
+ const pass21=document.getElementById('modal-body').innerHTML;
+ assert.strictEqual((pass21.match(/class="pass-track(?: pass-final)?"/g)||[]).length,30);
+ assert(pass21.includes('Полярная звезда')&&pass21.includes('149 голосов')&&pass21.includes('Забрать награды · 2'));
+ state.season_pass.active=false;state.season_pass.claim_open=false;state.season_pass.available=0;state.season_pass.premium=true;
+ vm.runInContext('showPass(true,true)',context);
+ assert(document.getElementById('modal-body').innerHTML.includes('data-action="pass_claim" disabled'));
+ assert(document.getElementById('modal-body').innerHTML.includes('Premium активен'));
+ state.season_pass.active=true;state.season_pass.claim_open=true;state.season_pass.premium=false;
+ vm.runInContext('closeModal();tab="shop";shopMode="donate";render()',context);
+ const store21=document.getElementById('main').innerHTML;
+ assert(store21.includes('Рамки аватара')&&store21.includes('Стиль никнейма')&&store21.includes('data-item="frame_neon"')&&store21.includes('149 голосов'));
+ assert(!store21.includes('data-item="pass_winter_2027"'));
+ console.log('Version 21 appearance, seasonal pass and purchase render tests passed.');
+
 
 
 
