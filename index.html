@@ -1374,18 +1374,19 @@ function donationPanel(){
  const nav='<div class="fit-tabs" style="display:flex;flex-wrap:wrap;gap:6px">'+tabs.map(([k,label])=>'<button class="secondary '+(donationTab===k?'fit-selected':'')+'" data-action="donation_tab" data-item="'+k+'">'+label+'</button>').join('')+'</div>';
  const enabled=d.mode==='live'||d.mode==='test';
  const vip=d.catalog.find(i=>i.vip);
+ const vipTerms=d.catalog.filter(i=>i.vip_repeat).sort((a,b)=>a.price-b.price);
  const bundles=d.catalog.filter(i=>i.bundle);
  const cash=d.catalog.filter(i=>i.cash>0&&!i.bundle).sort((a,b)=>a.price-b.price);
  const winter=d.catalog.filter(i=>i.collection==='winter'&&!i.cash&&!i.vip);
  const collections=d.catalog.filter(i=>i.collection==='creator'&&!i.cash&&!i.vip);
  const energy=d.catalog.filter(i=>i.energy_units);
  const income=d.catalog.filter(i=>i.income_units).sort((a,b)=>a.price-b.price);
- const rest=d.catalog.filter(i=>!i.income_units&&!i.energy_units&&!i.cash&&!i.vip&&!i.profile_slot&&!i.season_pass&&!['creator','winter'].includes(i.collection));
+ const rest=d.catalog.filter(i=>!i.vip_repeat&&!i.income_units&&!i.energy_units&&!i.cash&&!i.vip&&!i.profile_slot&&!i.season_pass&&!['creator','winter'].includes(i.collection));
  const section=(title,detail='')=>'<div class="donate-section"><h3>'+title+'</h3>'+(detail?'<small>'+detail+'</small>':'')+'</div>';
  const vipCard=vip?'<article class="card donate-vip-card"><div class="donate-vip-top"><div><span class="donate-vip-label">VIP</span><h3>'+esc(vip.name)+'</h3><p>'+esc(vip.desc)+'</p></div><div class="donate-vip-art"><div class="donate-vip-orbit"></div><div class="donate-vip-orbit"></div>'+donateIcon(vip)+'</div></div><div class="donate-vip-bottom"><small>Разовая покупка<br>Без ежемесячной оплаты</small>'+donateButton(vip,enabled)+'</div></article>':'';
  return '<section class="donate-shop"><div class="donate-header"><h2>Донат</h2><p>Игровые рубли и эксклюзивный стиль</p></div>'+
  '<div class="donate-status '+(d.mode==='live'?'live':d.mode==='test'?'test':'off')+'"><span class="donate-status-dot" aria-hidden="true"></span>'+(d.mode==='test'?'Тестовый режим · игровой баланс не изменяется':enabled?'Оплата голосами ВКонтакте':'Оплата пока выключена')+'</div>'+
- (d.debt?'<div class="card"><strong>Остаток возврата: '+money(d.debt)+'</strong><p class="tiny">Погашается из следующих начислений игровых рублей.</p></div>':'')+nav+(show('vip')?vipCard:'')+(show('season')?passEntry(true):'')+
+ (d.debt?'<div class="card"><strong>Остаток возврата: '+money(d.debt)+'</strong><p class="tiny">Погашается из следующих начислений игровых рублей.</p></div>':'')+nav+(show('vip')?vipCard+vipTerms.map(i=>'<article class="card donate-item"><div class="donate-icon">👑</div><div class="grow"><h3>'+esc(i.name)+'</h3><div class="subtext">'+esc(i.desc)+'</div></div>'+donateButton(i,enabled)+'</article>').join(''):'')+(show('season')?passEntry(true):'')+
  (show('bundles')&&bundles.length?section('Эксклюзивные наборы','Разовая покупка')+bundles.map(i=>'<article class="card donate-item"><div class="donate-icon">🎁</div><div class="grow"><h3>'+esc(i.name)+'</h3><div class="subtext">'+esc(i.desc)+'</div></div>'+donateButton(i,enabled)+'</article>').join(''):'')+
  (show('cash')&&cash.length?section('Игровые рубли','На баланс канала')+'<div class="donate-cash-grid">'+cash.map(i=>donateCashCard(i,enabled)).join('')+'</div>':'')+
  (show('energy')?section('Запас энергии')+'<div class="card"><h3>⚡ Восстановления: '+Math.max(0,data.player.paid_energy_units||0)+'</h3><button class="primary" data-action="paid_energy_use" '+(data.player.energy>=100||!(data.player.paid_energy_units>0)?'disabled':'')+'>Восстановить энергию</button></div>'+energy.map(i=>'<article class="card donate-item"><div class="donate-icon">⚡</div><div class="grow"><h3>'+esc(i.name)+'</h3><div class="subtext">'+esc(i.desc)+'</div></div>'+donateButton(i,enabled)+'</article>').join(''):'')+
