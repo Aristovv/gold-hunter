@@ -1400,15 +1400,18 @@ function donationPanel(){
  (d.orders?.length?'<div class="card donate-history"><h3>История покупок</h3>'+d.orders.map(o=>'<div class="split admin-line"><span>'+esc(d.catalog.find(i=>i.id===o.sku)?.name||o.sku)+'<small class="subtext">'+(o.mode==='test'?'Тест · ':'')+(o.state==='refunded'?'Возврат':'Подтверждено')+'</small></span><b>'+voteLabel(o.price)+'</b></div>').join('')+'</div>':'')+
  (data.support?'<button class="link-btn support-purchase-link" data-action="support_open" data-item="payment">Вопрос по покупке?</button>':'')+legalEntry()+'</section>';
 }
+document.addEventListener('click',e=>{const el=e.target.closest('[data-action="wishlist_save"]');if(!el)return;e.preventDefault();e.stopImmediatePropagation();api('wishlist_set',{item:document.getElementById('gift-wish').value});},true);
 function paidGiftPanel(enabled){
  const friends=(data.social?.rows||[]).filter(f=>f.status==='accepted'&&/^vk:[1-9][0-9]{0,18}$/.test(f.id));
- if(!friends.length)return '<div class="card">Добавь друзей, чтобы отправлять подарки.</div>';
- return '<div class="card">'+friends.map(f=>'<div class="admin-line"><strong>'+esc(f.name)+'</strong><div class="button-row">'+[[5000,29],[20000,89],[50000,179]].map(([amount,price])=>'<button class="secondary" data-action="paid_gift_buy" data-item="gift_'+amount+'_'+f.id.slice(3)+'" '+(!enabled||donateBusy?'disabled':'')+'>'+money(amount)+' · '+price+' голосов</button>').join('')+'</div></div>').join('')+'</div>';
+ const products=[['5000','5 000 ₽',29],['20000','20 000 ₽',89],['50000','50 000 ₽',179],['vip7','VIP 7 дней',49],['vip30','VIP 30 дней',149],['energy3','Энергия ×3',29],['energy10','Энергия ×10',79]];
+ const wish='<div class="card"><h3>Моё желание</h3><select id="gift-wish"><option value="">Нет желания</option>'+products.map(([id,label])=>'<option value="'+id+'" '+(data.player.gift_wish===id?'selected':'')+'>'+label+'</option>').join('')+'</select><button class="secondary" data-action="wishlist_save">Сохранить</button></div>';
+ if(!friends.length)return wish+'<div class="card">Добавь друзей, чтобы отправлять подарки.</div>';
+ return wish+'<div class="card">'+friends.map(f=>'<div class="admin-line"><strong>'+esc(f.name)+'</strong><div class="button-row">'+products.map(([amount,label,price])=>'<button class="secondary" data-action="paid_gift_buy" data-item="gift_'+amount+'_'+f.id.slice(3)+'" '+(!enabled||donateBusy?'disabled':'')+'>'+label+' · '+price+' голосов</button>').join('')+'</div></div>').join('')+'</div>';
 }
 document.addEventListener('click',e=>{const el=e.target.closest('[data-action="paid_gift_buy"]');if(!el)return;e.preventDefault();e.stopImmediatePropagation();if(!el.disabled)buyDonation(el.dataset.item);},true);
 async function buyDonation(sku){
  if(donateBusy||!data?.donation||!['live','test'].includes(data.donation.mode))return;
- const gift=/^gift_(5000|20000|50000)_([1-9][0-9]{0,18})$/.exec(sku);
+ const gift=/^gift_(5000|20000|50000|vip7|vip30|energy3|energy10)_([1-9][0-9]{0,18})$/.exec(sku);
  const item=data.donation.catalog.find(i=>i.id===sku);
  if(gift){if(!(data.social?.rows||[]).some(f=>f.id==='vk:'+gift[2]&&f.status==='accepted'))return;}
  else if(!item||item.owned||item.available===false)return;
