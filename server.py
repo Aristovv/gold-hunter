@@ -1153,7 +1153,7 @@ def init_db():
 
         db.execute("""CREATE TABLE IF NOT EXISTS battles (id TEXT PRIMARY KEY, sender TEXT NOT NULL, receiver TEXT NOT NULL, created REAL NOT NULL, status TEXT NOT NULL, started REAL, ends REAL)""")
         battle_columns={r["name"] for r in db.execute("PRAGMA table_info(battles)")}
-        for name,default in (("prize_win",500),("prize_draw",200),("prize_loss",100),("prize_subs",0)):
+        for name,default in (("prize_win",500),("prize_draw",200),("prize_loss",100),("prize_subs",0),("duration",86400)):
             if name not in battle_columns:db.execute(f"ALTER TABLE battles ADD COLUMN {name} INTEGER NOT NULL DEFAULT {default}")
         db.execute("CREATE INDEX IF NOT EXISTS battles_sender ON battles(sender,status,created)")
         db.execute("CREATE INDEX IF NOT EXISTS battles_receiver ON battles(receiver,status,created)")
@@ -1865,7 +1865,7 @@ def battle_busy(db,uid,now):
 
 def battle_peer_ok(p,other):
     a,b=p["subs"],other["subs"]
-    return min(a,b)>=BATTLE_MIN_SUBS and max(a,b)<=BATTLE_MAX_RATIO*min(a,b)
+    return max(a,b)<=BATTLE_MAX_RATIO*max(100,min(a,b))
 
 def battle_entries(db,r,now):
     entries={x["uid"]:json.loads(x["post"]) for x in db.execute("SELECT uid,post FROM battle_entries WHERE battle_id=?",(r["id"],))}
@@ -1894,15 +1894,15 @@ def battle_action(db,uid,p,data,now):
         row=db.execute("SELECT data FROM creators WHERE uid=?",(target,)).fetchone()
         if banned(db,target):raise GameError("Этот игрок недоступен.")
         if not row or not battle_peer_ok(p,json.loads(row["data"])):
-            raise GameError("Батлы доступны от 100 подписчиков и с соперником похожего масштаба (разница не более ×3).")
+            raise GameError("Выбери соперника похожего масштаба.")
         if battle_busy(db,uid,now) or battle_busy(db,target,now):
             raise GameError("У кого-то из вас уже есть батл или приглашение.")
         if db.execute("SELECT 1 FROM battles WHERE sender=? AND created>? LIMIT 1",(uid,now-BATTLE_PERIOD)).fetchone():
             raise GameError("Можно вызвать соперника один раз за 24 часа.")
         size=min(p["subs"],json.loads(row["data"])["subs"])
         win,draw,loss=battle_prizes(size)
-        db.execute("INSERT INTO battles(id,sender,receiver,created,status,prize_win,prize_draw,prize_loss,prize_subs) VALUES(?,?,?,?,?,?,?,?,?)",
-                   (uuid.uuid4().hex,uid,target,now,"pending",win,draw,loss,size))
+        db.execute("INSERT INTO battles(id,sender,receiver,created,status,prize_win,prize_draw,prize_loss,prize_subs,duration) VALUES(?,?,?,?,?,?,?,?,?,?)",
+                   (uuid.uuid4().hex,uid,target,now,"pending",win,draw,loss,size,1800 if data.get("quick") is True else 86400))
         return "Вызов отправлен! Ждём согласия соперника."
     if cmd in ("battle_accept","battle_decline","battle_cancel"):
         r=db.execute("SELECT * FROM battles WHERE id=? AND status='pending' AND created>?",(str(data.get("item","")),now-BATTLE_PERIOD)).fetchone()
@@ -1913,7 +1913,7 @@ def battle_action(db,uid,p,data,now):
             other=load_player(db,r["sender"],now)
             if not battle_peer_ok(p,other):
                 raise GameError("Каналы теперь относятся к разным масштабам. Выбери другого соперника.")
-            db.execute("UPDATE battles SET status='active',started=?,ends=? WHERE id=?",(now,now+BATTLE_PERIOD,r["id"]))
+            db.execute("UPDATE battles SET status='active',started=?,ends=? WHERE id=?",(now,now+r["duration"],r["id"]))
             return "Батл начался! Следующий ролик станет твоим участником."
         db.execute("UPDATE battles SET status=? WHERE id=?",("cancelled" if cmd=="battle_cancel" else "declined",r["id"]))
         return "Приглашение отменено." if cmd=="battle_cancel" else "Вызов отклонён."
@@ -1942,7 +1942,7 @@ def public_battles(db,uid,now):
         if r["status"]=="pending" and banned(db,other):continue
         other_row=db.execute("SELECT data FROM creators WHERE uid=?",(other,)).fetchone()
         other_name=json.loads(other_row["data"])["name"] if other_row else "Блогер"
-        entry=dict(id=r["id"],opponent=other_name,opponent_id=other,incoming=r["receiver"]==uid,status=r["status"],prize_win=r["prize_win"],prize_draw=r["prize_draw"],prize_loss=r["prize_loss"],prize_subs=r["prize_subs"])
+        entry=dict(id=r["id"],opponent=other_name,opponent_id=other,incoming=r["receiver"]==uid,status=r["status"],prize_win=r["prize_win"],prize_draw=r["prize_draw"],prize_loss=r["prize_loss"],prize_subs=r["prize_subs"],duration=r["duration"])
         if r["status"]=="pending":
             entry["ends"]=r["created"]+BATTLE_PERIOD
         else:
@@ -2293,7 +2293,7 @@ def action(db,uid,p,data,now):
             raise GameError("Нельзя отправить такое приглашение.")
         row=db.execute("SELECT data FROM creators WHERE uid=?",(target,)).fetchone()
         if banned(db,target):raise GameError("Этот игрок недоступен.")
-        if not row or p["subs"]<100 or row_subs(row)<100:raise GameError("Коллаборации открываются со 100 подписчиков у обоих.")
+        if not row:raise GameError("Игрок не найден.")
         if db.execute("SELECT 1 FROM collabs WHERE sender=? AND created>=?",(uid,day*86400)).fetchone():
             raise GameError("Можно отправить одно приглашение в сутки.")
         if db.execute("SELECT 1 FROM collabs WHERE status='pending' AND ((sender=? AND receiver=?) OR (sender=? AND receiver=?)) AND created>?",(uid,target,target,uid,now-86400)).fetchone():
