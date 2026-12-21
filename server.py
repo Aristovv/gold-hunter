@@ -1162,6 +1162,9 @@ def init_db():
         db.execute("""CREATE TABLE IF NOT EXISTS collabs (id TEXT PRIMARY KEY, sender TEXT NOT NULL, receiver TEXT NOT NULL, created INTEGER NOT NULL, status TEXT NOT NULL)""")
         db.execute("CREATE INDEX IF NOT EXISTS collabs_receiver ON collabs(receiver, status)")
         db.execute("CREATE INDEX IF NOT EXISTS collabs_sender ON collabs(sender, created)")
+        db.execute("CREATE TABLE IF NOT EXISTS social_friends (a TEXT NOT NULL,b TEXT NOT NULL,sender TEXT NOT NULL,status TEXT NOT NULL,created INTEGER NOT NULL,PRIMARY KEY(a,b))")
+        db.execute("CREATE INDEX IF NOT EXISTS social_friends_b ON social_friends(b)")
+        db.execute("CREATE TABLE IF NOT EXISTS social_gifts (sender TEXT NOT NULL,receiver TEXT NOT NULL,day INTEGER NOT NULL,PRIMARY KEY(sender,receiver,day))")
 
 def vk_identity(raw, now=None):
     if not SECRET or not isinstance(raw, str) or len(raw)>12000:
@@ -2092,10 +2095,61 @@ def v2_action(p,data,now):
         return "Эфир завершён: "+str(reward)+" ₽"
     raise GameError("Неизвестная команда.")
 
+def social_action(db,uid,p,data,now):
+    cmd=data["action"]
+    target=data.get("item")
+    if not isinstance(target,str) or target==uid or target.split(":")[0]!=uid.split(":")[0] or banned(db,target) or not db.execute("SELECT 1 FROM creators WHERE uid=?",(target,)).fetchone():
+        raise GameError("Игрок недоступен.")
+    a,b=sorted((uid,target))
+    row=db.execute("SELECT * FROM social_friends WHERE a=? AND b=?",(a,b)).fetchone()
+    if cmd=="friend_request":
+        if row:raise GameError("Заявка или дружба уже существует.")
+        if db.execute("SELECT COUNT(*) FROM social_friends WHERE a=? OR b=?",(uid,uid)).fetchone()[0]>=100 or db.execute("SELECT COUNT(*) FROM social_friends WHERE a=? OR b=?",(target,target)).fetchone()[0]>=100:
+            raise GameError("Лимит друзей и заявок достигнут.")
+        db.execute("INSERT INTO social_friends VALUES(?,?,?,?,?)",(a,b,uid,"pending",int(now)))
+        return "Заявка отправлена."
+    if not row:raise GameError("Заявка недоступна.")
+    if cmd=="friend_accept":
+        if row["status"]!="pending" or row["sender"]==uid:raise GameError("Нет входящей заявки.")
+        db.execute("UPDATE social_friends SET status='accepted' WHERE a=? AND b=?",(a,b))
+        return "Теперь вы друзья!"
+    if cmd=="friend_remove":
+        db.execute("DELETE FROM social_friends WHERE a=? AND b=?",(a,b))
+        return "Связь удалена."
+    if cmd=="friend_gift":
+        if row["status"]!="accepted":raise GameError("Подарки доступны только друзьям.")
+        day=int(now//86400)
+        if db.execute("SELECT COUNT(*) FROM social_gifts WHERE sender=? AND day=?",(uid,day)).fetchone()[0]>=3:
+            raise GameError("Сегодня все три подарка отправлены.")
+        if db.execute("SELECT 1 FROM social_gifts WHERE sender=? AND receiver=? AND day=?",(uid,target,day)).fetchone():
+            raise GameError("Сегодня ты уже поддержал этого друга.")
+        other=load_player(db,target,now)
+        refresh(other,now)
+        gain=min(10,max(0,100-other["energy"]))
+        if gain<=0:raise GameError("У друга уже полная энергия.")
+        other["energy"]+=gain
+        db.execute("INSERT INTO social_gifts VALUES(?,?,?)",(uid,target,day))
+        save_player(db,target,other)
+        return f"Друг получил +{gain} энергии!"
+    raise GameError("Неизвестное действие.")
+
+def social_state(db,uid,now):
+    result=[]
+    day=int(now//86400)
+    for row in db.execute("SELECT * FROM social_friends WHERE a=? OR b=? ORDER BY created DESC",(uid,uid)):
+        other=row["b"] if row["a"]==uid else row["a"]
+        if banned(db,other):continue
+        q=db.execute("SELECT data FROM creators WHERE uid=?",(other,)).fetchone()
+        if not q:continue
+        p=json.loads(q["data"])
+        result.append(dict(id=other,name=p["name"],subs=p["subs"],status=row["status"],incoming=row["sender"]!=uid,gifted=bool(db.execute("SELECT 1 FROM social_gifts WHERE sender=? AND receiver=? AND day=?",(uid,other,day)).fetchone())))
+    return dict(rows=result,left=max(0,3-db.execute("SELECT COUNT(*) FROM social_gifts WHERE sender=? AND day=?",(uid,day)).fetchone()[0]))
+
 def action(db,uid,p,data,now):
     cmd=data.get("action","state")
     day=int(now//86400)
     if cmd=="state": return ""
+    if cmd in ("friend_request","friend_accept","friend_remove","friend_gift"):return social_action(db,uid,p,data,now)
     if cmd in ("v2_daily","v2_achievement","v2_live_start","v2_live_chat","v2_live_finish"):return v2_action(p,data,now)
     if cmd in ("appearance_equip","appearance_reset"):return appearance_action(p,data)
     if cmd=="pass_claim":return claim_season_pass(db,uid,p,now)
@@ -2588,6 +2642,7 @@ class Handler(BaseHTTPRequestHandler):
                 result=public_state(db,uid,p,now,msg)
                 result["contest"]=public_contest(db,uid,now)
                 result["referral"]=referral_state(db,uid)
+                result["social"]=social_state(db,uid,now)
                 reward_count, reward_total = 0, 0
                 if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='community_like_rewards'").fetchone():
                     rewards = db.execute("SELECT COUNT(*), COALESCE(SUM(amount),0) FROM community_like_rewards WHERE uid=? AND owner_id=?", (uid,-244387159)).fetchone()
