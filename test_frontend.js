@@ -495,7 +495,7 @@ console.log('Version 14 promotions, gifts and news render tests passed.');
  assert(document.getElementById('main').innerHTML.includes('winter-banner-art'));
  assert(document.getElementById('winter-ambient').innerHTML.includes('winter-flake'));
  assert(document.getElementById('winter-header-decoration').innerHTML.includes('holiday-garland'));
- assert(winterHTML.includes('winter-sky-event'));
+ assert(winterHTML.includes('winter-art-event-sky'));
  assert(vm.runInContext('winterHat()',context).includes('#e65c79'));
  assert(vm.runInContext('winterStudioGifts()',context).includes('#de91ad'));
  vm.runInContext('tab="rank";render()',context);
@@ -662,6 +662,30 @@ console.log('Version 14 promotions, gifts and news render tests passed.');
  assert.strictEqual(requests[1].reason,'Тест выдачи');
  assert.strictEqual(requests[1].request_id.length,36);
  console.log('Version 22 admin donation grant confirmation and request tests passed.');
+ state.version=23;state.winter.active=true;state.winter.shop_open=true;
+ vm.runInContext('closeModal();tab="home";render()',context);
+ const home23=document.getElementById('main').innerHTML;
+ assert(home23.indexOf('studio-main')>=0&&home23.indexOf('studio-main')<home23.indexOf('winter-banner-art'));
+ assert(home23.includes('record-action')&&home23.includes('winter-art-entry-sky'));
+ const banner23=vm.runInContext('winterBannerArt("event")',context);
+ assert(banner23.includes('winter-art-event-sky')&&!banner23.includes('winter-art-entry-sky'));
+ for(let i=0;i<state.gear.length;i++){
+   state.player.gear=i;
+   const scene=vm.runInContext('studioArt()',context);
+   for(const id of ['studio-skin-idle','studio-hair-idle','studio-chair-idle','studio-desk-idle','studio-moonlight-idle']) assert(scene.includes(id));
+   assert(scene.includes('studio-city'));
+ }
+ if(process.env.STUDIO_QA_DIR){
+  for(const [subs,gear] of [[0,2],[1000000,11]]){
+   state.player.subs_peak=state.player.subs=subs;
+   state.player.gear=gear;state.player.studio_theme='midnight';state.player.decor_equipped={};
+   state.player.last_result=null;
+   fs.writeFileSync(process.env.STUDIO_QA_DIR+'/winter-studio-'+gear+'.svg',vm.runInContext('studioArt()',context));
+  }
+  fs.writeFileSync(process.env.STUDIO_QA_DIR+'/winter-banner.svg',banner23);
+ }
+ console.log('Version 23 visual layers, home ordering, winter art and equipment render tests passed.');
+
 
 
 
