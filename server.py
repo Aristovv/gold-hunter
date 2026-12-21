@@ -239,6 +239,9 @@ PAYMENT_MODE=os.environ.get("BLOGGER_PAYMENT_MODE","off")
 PAYMENT_TEST_IDS=vk_ids(os.environ.get("BLOGGER_PAYMENT_TEST_IDS",""))|ADMIN_IDS
 
 DONATE_CATALOG=[
+    dict(id="bundle_start",name="Старт блогера",desc="10 000 ₽, эксклюзивная толстовка. Разовая покупка.",price=59,decor=["bundle_start_hood"],vip=False,cash=10000,vip_days=0,bundle=True,color="#4cb9ae"),
+    dict(id="bundle_star",name="Звезда интернета",desc="50 000 ₽, эксклюзивная толстовка, VIP на 7 дней. Разовая покупка.",price=249,decor=["bundle_star_hood"],vip=False,cash=50000,vip_days=7,bundle=True,color="#9472dc"),
+    dict(id="bundle_magnate",name="Медиамагнат",desc="250 000 ₽, эксклюзивная толстовка, VIP на 30 дней. Разовая покупка.",price=899,decor=["bundle_magnate_hood"],vip=False,cash=250000,vip_days=30,bundle=True,color="#e68c58"),
     dict(id="cyber_studio",name="Киберстудия",desc="Четыре эксклюзивных предмета оформления.",price=119,decor=["cyber_hood","cyber_chair","cyber_light","cyber_wall"],vip=False,cash=0,color="#e253ef",collection="creator"),
     dict(id="ocean_studio",name="Глубина океана",desc="Четыре эксклюзивных предмета оформления.",price=89,decor=["ocean_hood","ocean_chair","ocean_light","ocean_wall"],vip=False,cash=0,color="#40e3dd",collection="creator"),
     dict(id="cash_150000",name="150 000 ₽",desc="150 000 ₽ на баланс канала.",price=449,decor=[],vip=False,cash=150000,color="#65d3ce"),
@@ -302,6 +305,9 @@ DONATE_CATALOG.extend([dict(id=i["id"],name=i["name"],desc=i["desc"],price=i["pr
 DONATE_CATALOG.append(dict(id=PASS_SKU,name="Зимний пропуск",desc="Премиальная дорожка из 30 уровней",price=149,
     decor=[],vip=False,cash=0,color="#a4e7ed",season_pass=True))
 DECOR.extend([
+    dict(id="bundle_start_hood",slot="hood",name="Толстовка «Старт блогера»",color="#4cb9ae",price=None,followers=0),
+    dict(id="bundle_star_hood",slot="hood",name="Толстовка «Звезда интернета»",color="#9472dc",price=None,followers=0),
+    dict(id="bundle_magnate_hood",slot="hood",name="Толстовка «Медиамагнат»",color="#e68c58",price=None,followers=0),
     dict(id="cyber_hood",slot="hood",name="Толстовка «Киберстудия»",color="#7639bd",price=None,followers=0),
     dict(id="cyber_chair",slot="chair",name="Кресло «Киберстудия»",color="#323c78",price=None,followers=0),
     dict(id="cyber_light",slot="light",name="Подсветка «Киберстудия»",color="#e253ef",price=None,followers=0),
@@ -348,7 +354,7 @@ def payment_mode(uid):
     return "off"
 
 def purchase_owned(p,item):
-    return not item["cash"] and item["id"] in p.get("donation_owned",[])
+    return (not item["cash"] or item.get("bundle")) and item["id"] in p.get("donation_owned",[])
 
 def collect_debt(p):
     debt=p.get("donation_debt",0)
@@ -407,7 +413,8 @@ def payment_callback(db,fields,now):
             reward=json.loads(receipt["reward"])
             if reward["cash"]:
                 p["donation_debt"]=p.get("donation_debt",0)+reward["cash"];collect_debt(p)
-            else:
+            if not reward["cash"] or reward.get("bundle"):
+                p.get("paid_vip_terms",{}).pop(receipt["sku"],None)
                 p["donation_owned"]=[x for x in p.get("donation_owned",[]) if x!=receipt["sku"]]
                 if reward["vip"]:p["vip"]=False
                 if receipt["sku"]==PASS_SKU:refund_season_pass(p)
@@ -426,12 +433,13 @@ def payment_callback(db,fields,now):
     if not db.execute("SELECT 1 FROM creators WHERE uid=?",(uid,)).fetchone() or banned(db,uid):return payment_error(22,"User unavailable")
     p=load_player(db,uid,now);career_init(p);refresh(p,now)
     if purchase_owned(p,item):return payment_error(21,"Already owned")
-    reward=dict(cash=item["cash"],decor=item["decor"],vip=item["vip"])
+    reward=dict(cash=item["cash"],decor=item["decor"],vip=item["vip"],bundle=bool(item.get("bundle")),vip_days=item.get("vip_days",0))
     cursor=db.execute("INSERT INTO donation_orders(mode,order_id,receiver,sku,price,state,created,updated,reward) VALUES(?,?,?,?,?,'paid',?,?,?)",
                       (mode,order,uid,sku,item["price"],int(now),int(now),json.dumps(reward)))
     if mode=="live":
         if item["cash"]:p["cash"]+=item["cash"];collect_debt(p)
-        else:
+        if not item["cash"] or item.get("bundle"):
+            if item.get("vip_days"):p.setdefault("paid_vip_terms",{})[sku]=now+86400*item["vip_days"]
             p["donation_owned"].append(sku)
             for key in item["decor"]:
                 if key not in p["decor_owned"]:p["decor_owned"].append(key)
@@ -741,7 +749,8 @@ def admin_donation_grant(db,operator,data,now):
     cash=sum(i["cash"] for i in items)
     if p["cash"]+cash>10**12:raise GameError("Баланс превысит допустимый предел.")
     for i in items:
-        if i["cash"]:continue
+        if i["cash"] and not i.get("bundle"):continue
+        if i.get("vip_days"):p.setdefault("paid_vip_terms",{})[i["id"]]=now+86400*i["vip_days"]
         p["donation_owned"].append(i["id"])
         for key in i["decor"]:
             if key not in p["decor_owned"]:p["decor_owned"].append(key)
@@ -1074,7 +1083,7 @@ def contest_init(db):
     if "reached" not in {r["name"] for r in db.execute("PRAGMA table_info(contest_scores)")}:
         db.execute("ALTER TABLE contest_scores ADD COLUMN reached REAL NOT NULL DEFAULT 0")
 def contest_vip(p):
-    return bool(p.get("vip") or p.get("contest_vip_until",0)>time.time())
+    return bool(p.get("vip") or p.get("contest_vip_until",0)>time.time() or any(t>time.time() for t in p.get("paid_vip_terms",{}).values()))
 def contest_refs(db,uid,now):
     if not uid.startswith("vk:"):return
     started=db.execute("SELECT started FROM contest_meta WHERE id=1").fetchone()[0]
