@@ -360,6 +360,7 @@ header .brand-icon{background-image:url(data:image/webp;base64,UklGRjYJAABXRUJQV
 .donate-glow{position:absolute;width:170px;height:170px;border:24px solid #6be5dc21;transform:rotate(-25deg);border-radius:38px;right:-50px;top:-35px}
 .vip-mark{display:inline-flex;vertical-align:middle;border:1px solid #aa91ee77;color:#d4c2ff;background:#8061bc28;border-radius:7px;padding:3px 6px;font-size:10px;font-weight:850;letter-spacing:.5px;margin-left:5px;line-height:1.2}.donate-hero .vip-mark{margin-left:0;margin-bottom:9px}
 .donate-section{margin:19px 0 10px}.donate-item{display:flex;align-items:center;gap:10px;padding:13px}.donate-icon{width:53px;flex:none}.donate-icon svg{display:block;width:100%}.donate-item h3{font-size:14px}.donate-item .subtext{font-size:12px;line-height:1.4;margin-top:3px}.donate-price{white-space:nowrap;flex:none;font-size:12px;padding:10px 9px}.donate-foot{margin:15px 3px}
+.admin-reset-panel{border:1px solid #ad5664}.admin-reset-panel h3{color:#ffabb7}.admin-danger{background:#a83e51;color:#fff;font-weight:800;border:1px solid #da7483;border-radius:12px;padding:12px 14px}.admin-danger:disabled{opacity:.5}.admin-reset-panel input{margin-top:8px}
 .admin-wide{width:100%;margin-top:12px}.admin-stat h2{margin:4px 0 0}.admin-user{display:flex;text-align:left;align-items:center;gap:8px;width:100%;color:var(--ink);background:transparent;padding:12px 4px;border-bottom:1px solid var(--line);border-radius:0}.admin-user.selected{background:#324d50;border-radius:10px;padding:12px 8px}.admin-user small,.admin-line small{display:block;color:var(--muted);font-size:11px;overflow-wrap:anywhere}.admin-line{padding:10px 0;border-bottom:1px solid var(--line);overflow-wrap:anywhere}.admin-edit{display:flex;flex-direction:column;gap:10px}.admin-edit select,.admin-edit input,#admin-key{width:100%;padding:11px;border:1px solid var(--line);background:var(--sub);color:var(--ink);border-radius:10px;font:inherit}.admin-edit a{color:var(--accent)}.admin-confirm{border:1px solid #62e4d775;border-radius:12px;padding:12px}.admin-confirm p{margin:7px 0}
 @media(max-width:350px){.donate-item{flex-wrap:wrap}.donate-price{margin-left:63px}.shop-switch button{font-size:10px}}
 
@@ -1084,6 +1085,18 @@ function showAdmin(){
  drawAdmin();
 }
 function resetAdmin(){adminTicket=0;adminGeneration++;adminKey='';adminData=null;adminSelected='';adminPending=null;adminBusy=false;adminSection='players';adminKind='promo';campaignDraft={}}
+function adminResetPanel(scope,selected,d){
+ if(!d.reset_available)return '';
+ const all=scope==='all',target=all?'':selected.id;
+ const pending=adminPending?.cmd==='admin_reset'&&adminPending.args.scope===scope&&adminPending.args.target===target?adminPending:null;
+ const heading=all?'Полный сброс всех игроков':'Полный сброс игрока';
+ const count=all?d.players:1;
+ return '<div class="card admin-reset-panel"><h3>'+heading+'</h3>'+
+ '<p class="tiny">'+(all?'Все '+number(count)+' игроков ВКонтакте, включая администратора и заблокированных. Поиск и страницы не ограничивают сброс.':'Игрок '+esc(selected.name)+' · '+esc(target))+'</p>'+
+ '<p class="tiny">Вернёт стартовые 500 ₽ (с учётом долга по возвратам) и 100 энергии, удалит ролики, статистику, технику, награды, сезонный прогресс и донатные игровые бонусы. История платежей, долги по возвратам и использованные промокоды сохранятся. Подписку VK Donut не отменяет.</p>'+
+ (pending?'<div class="admin-confirm"><strong>'+esc(pending.label)+'</strong><p class="tiny">'+esc(pending.reason)+'</p><label for="admin-reset-confirmation">Введи '+esc(pending.phrase)+'</label><input id="admin-reset-confirmation" autocomplete="off" placeholder="'+esc(pending.phrase)+'"><div class="split"><button class="secondary" data-action="admin_cancel">Отмена</button><button class="admin-danger" data-action="admin_reset_commit" '+(adminBusy?'disabled':'')+'>Обнулить</button></div></div>':
+ '<input id="admin-reset-reason-'+scope+'" maxlength="200" placeholder="Причина сброса (обязательно)"><button class="admin-danger admin-wide" data-action="admin_reset_prepare" data-item="'+scope+'" '+(!count||adminBusy?'disabled':'')+'>Обнулить '+(all?'всех игроков':'игрока')+'</button>')+'</div>';
+}
 function drawAdmin(){
  if(modalMode!=='admin')return;
  const d=adminData;const selected=d?.users.find(u=>u.id===adminSelected);
@@ -1098,8 +1111,9 @@ function drawAdmin(){
  (d.users.length?d.users.map(u=>'<button class="admin-user '+(u.id===adminSelected?'selected':'')+'" data-action="admin_select" data-item="'+esc(u.id)+'"><div class="grow"><strong>'+esc((u.profile.first_name||'')+' '+(u.profile.last_name||'')).trim()+'</strong><div>'+esc(u.name)+vipBadge(u.vip)+'</div><small>'+esc(u.id)+' · '+number(u.subs)+' подп. · '+money(u.cash)+'</small></div><span>'+(u.banned?'Заблокирован':'›')+'</span></button>').join(''):'<p class="tiny">Никого не найдено.</p>')+
  '<div class="split"><button class="secondary" data-action="admin_prev" '+(d.page===0?'disabled':'')+'>‹</button><span class="tiny">Страница '+number(d.page+1)+' · '+number(d.total)+' игроков</span><button class="secondary" data-action="admin_next" '+((d.page+1)*20>=d.total?'disabled':'')+'>›</button></div></div>'+
  (selected?'<div class="card admin-edit"><div class="split"><h3>Управление игроком</h3><a href="https://vk.com/id'+esc(selected.id.slice(3))+'" target="_blank" rel="noopener noreferrer">ВК ↗</a></div><strong>'+esc(selected.name)+' · '+esc(selected.id)+'</strong><div class="tiny">Баланс '+money(selected.cash)+' · '+number(selected.subs)+' подп. · '+number(selected.energy)+' эн.</div>'+
- (adminPending?'<div class="admin-confirm"><strong>Подтвердить операцию?</strong><p>'+esc(adminPending.label)+'</p><p class="tiny">'+esc(adminPending.reason)+'</p><div class="split"><button class="secondary" data-action="admin_cancel">Отмена</button><button class="primary" data-action="admin_confirm" '+(adminBusy?'disabled':'')+'>Подтвердить</button></div></div>':
- '<label class="tiny" for="admin-field">Что изменить</label><select id="admin-field"><option value="cash">Игровые рубли</option><option value="subs">Подписчики</option><option value="energy">Энергия</option></select><input id="admin-delta" type="number" step="1" placeholder="Количество: +500 или −500"><input id="admin-reason" maxlength="200" placeholder="Причина (обязательно)"><div class="split"><button class="secondary" data-action="admin_adjust">Изменить</button><button class="secondary" data-action="'+(selected.banned?'admin_unban':'admin_ban')+'">'+(selected.banned?'Разблокировать':'Заблокировать')+'</button></div>')+'</div>':'')+
+ (adminPending&&adminPending.cmd!=='admin_reset'?'<div class="admin-confirm"><strong>Подтвердить операцию?</strong><p>'+esc(adminPending.label)+'</p><p class="tiny">'+esc(adminPending.reason)+'</p><div class="split"><button class="secondary" data-action="admin_cancel">Отмена</button><button class="primary" data-action="admin_confirm" '+(adminBusy?'disabled':'')+'>Подтвердить</button></div></div>':
+ '<label class="tiny" for="admin-field">Что изменить</label><select id="admin-field"><option value="cash">Игровые рубли</option><option value="subs">Подписчики</option><option value="energy">Энергия</option></select><input id="admin-delta" type="number" step="1" placeholder="Количество: +500 или −500"><input id="admin-reason" maxlength="200" placeholder="Причина (обязательно)"><div class="split"><button class="secondary" data-action="admin_adjust">Изменить</button><button class="secondary" data-action="'+(selected.banned?'admin_unban':'admin_ban')+'">'+(selected.banned?'Разблокировать':'Заблокировать')+'</button></div>')+'</div>'+adminResetPanel('one',selected,d):'')+
+ adminResetPanel('all',null,d)+
  '<div class="card"><h3>Последние покупки</h3>'+ (d.purchases.length?d.purchases.map(o=>'<div class="admin-line"><b>'+esc(o.receiver)+' · '+esc(o.sku)+'</b><small>'+voteLabel(o.price)+' · '+(o.mode==='test'?'тест · ':'')+(o.state==='refunded'?'возврат':'подтверждено')+'</small></div>').join(''):'<p class="tiny">Покупок пока нет.</p>')+'</div><div class="card"><h3>Журнал действий</h3>'+(d.audit.length?d.audit.map(a=>'<div class="admin-line"><b>'+esc(a.operator)+' → '+esc(a.target)+'</b><small>'+esc(a.action)+' · '+esc(a.reason)+'</small><small>'+new Date(a.created*1000).toLocaleString('ru-RU')+'</small></div>').join(''):'<p class="tiny">Нет действий.</p>')+'</div><button class="secondary admin-wide" data-action="admin_logout">' +(vkAdminMode()?'Закрыть админку':'Выйти из админки')+'</button>';
 }
 async function adminFetch(cmd,extra={}){
@@ -1132,7 +1146,23 @@ async function adminClick(a,b){
  if(a==='admin_search'){adminSelected='';adminPending=null;await adminFetch('admin_dashboard',{query:$('admin-search').value,page:0});return}
  if(a==='admin_reload'||a==='admin_prev'||a==='admin_next'){adminSelected='';adminPending=null;await adminFetch('admin_dashboard',{page:adminData.page+(a==='admin_next'?1:a==='admin_prev'?-1:0)});return}
  if(a==='admin_cancel'){adminPending=null;drawAdmin();return}
- if(a==='admin_confirm'&&adminPending){const pending=adminPending;const success=await adminFetch(pending.cmd,pending.args);if(success){if(pending.cmd==='admin_campaign_create'){campaignDraft={};drawAdmin()}await api('state')}return}
+ if(a==='admin_reset_prepare'){
+  const scope=b.dataset.item,all=scope==='all',selected=adminData?.users.find(u=>u.id===adminSelected);
+  if(!adminData?.reset_available||(!all&&scope!=='one')||(!all&&!selected))return;
+  const reason=$('admin-reset-reason-'+scope).value.trim(),expected_count=all?adminData.players:1;
+  if(reason.length<3||reason.length>200){toast('Укажи причину сброса (3–200 символов).',true);return}
+  if(!Number.isInteger(expected_count)||expected_count<1)return;
+  const target=all?'':selected.id,phrase=all?'СБРОСИТЬ ВСЕХ':'СБРОСИТЬ '+target;
+  adminPending={cmd:'admin_reset',args:{scope,target,reason,expected_count,request_id:crypto.randomUUID()},phrase,label:all?'Полный сброс '+number(expected_count)+' игроков':'Полный сброс '+selected.name+' · '+target,reason};
+  drawAdmin();document.querySelector('#admin-reset-confirmation')?.scrollIntoView?.({block:'center'});return
+ }
+ if(a==='admin_reset_commit'&&adminPending?.cmd==='admin_reset'){
+  const confirmation=$('admin-reset-confirmation').value.trim(),pending=adminPending;
+  if(confirmation!==pending.phrase){toast('Введи точную фразу подтверждения.',true);return}
+  if(await adminFetch(pending.cmd,{...pending.args,confirmation})){await api('state')}
+  return
+ }
+ if(a==='admin_confirm'&&adminPending&&adminPending.cmd!=='admin_reset'){const pending=adminPending;const success=await adminFetch(pending.cmd,pending.args);if(success){if(pending.cmd==='admin_campaign_create'){campaignDraft={};drawAdmin()}await api('state')}return}
  if(['admin_adjust','admin_ban','admin_unban'].includes(a)){
   const reason=$('admin-reason').value.trim();if(reason.length<3){toast('Укажи причину действия.',true);return}
   const args={target:adminSelected,reason,request_id:crypto.randomUUID()};
