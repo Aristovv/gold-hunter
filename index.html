@@ -677,8 +677,8 @@ try{soundEnabled=localStorage.getItem('blogger-sound')!=='off'}catch{}
 let demoToken='',data=null,busy=false,busyKind='',tab='home',genre='games',format='short',modalOpen=false,modalMode='',toastTimer,profile=null,requestCounter=0,applied=0,draftName=null,rankMode='subs',shopMode='gear',leagueTableOpen=false,activeDetail=null,detailSignature='',inboxSignature='',commentSignature='';
 function demoId(){if(typeof crypto.randomUUID==='function')return crypto.randomUUID();const a=crypto.getRandomValues(new Uint8Array(16));const h=Array.from(a,x=>x.toString(16).padStart(2,'0')).join('');return h.slice(0,8)+'-'+h.slice(8,12)+'-'+h.slice(12,16)+'-'+h.slice(16,20)+'-'+h.slice(20)}
 try{demoToken=localStorage.getItem('blogger-demo-token')||demoId();localStorage.setItem('blogger-demo-token',demoToken)}catch{demoToken=demoId()}
-function startBridge(){if(!window.vkBridge||!launch)return;window.vkBridge.send('VKWebAppInit').then(()=>window.vkBridge.send('VKWebAppGetUserInfo')).then(info=>{if(String(info.id)===new URLSearchParams(launch).get('vk_user_id')){profile={id:info.id,first_name:info.first_name,last_name:info.last_name,photo_100:info.photo_100,photo_200:info.photo_200};if(data&&!modalOpen)render();if(data&&!busy)api('state')}}).catch(()=>{})}
-if(window.vkBridge)startBridge();else document.querySelector('script[src]').addEventListener('load',startBridge,{once:true});
+function startBridge(){if(!window.vkBridge||!launch)return;subscribeReferral();window.vkBridge.send('VKWebAppInit').then(()=>window.vkBridge.send('VKWebAppGetUserInfo')).then(info=>{if(String(info.id)===new URLSearchParams(launch).get('vk_user_id')){profile={id:info.id,first_name:info.first_name,last_name:info.last_name,photo_100:info.photo_100,photo_200:info.photo_200};if(data&&!modalOpen)render();if(data&&!busy)api('state')}}).catch(()=>{})}
+
 function toast(msg,error=false){if(!msg)return;clearTimeout(toastTimer);$('toast').textContent=msg;$('toast').className='toast'+(error?' error':'');toastTimer=setTimeout(()=>$('toast').classList.add('hide'),3800)}
 async function api(action='state',extra={}){
  if(busy){if(action==='state'||busyKind!=='state')return false;while(busy&&busyKind==='state')await new Promise(r=>setTimeout(r,80));if(busy)return false;}
@@ -1807,41 +1807,49 @@ function referralLink(){
 function parseReferral(raw){
  if(typeof raw!=='string')return '';
  let value=raw;
- for(let i=0;i<3;i++){
-  const m=value.match(/(?:^|[#&?])ref=([1-9][0-9]{0,18})(?:[&#]|$)/);
+ for(let i=0;i<4;i++){
+  const m=value.match(/(?:^|[#&?=/])ref(?:=|_)([1-9][0-9]{0,18})(?:[&#/?]|$)/);
   if(m)return m[1];
   try{const next=decodeURIComponent(value);if(next===value)break;value=next}catch{break}
  }
  return '';
 }
-let bridgeReferral='';
-function incomingReferral(){
- const params=new URLSearchParams(location.search);
- const sources=[location.hash,params.get('ref')?'ref='+params.get('ref'):'',params.get('vk_hash'),params.get('hash'),params.get('vk_ref'),location.search,document.referrer];
- for(const raw of sources){const ref=parseReferral(raw);if(ref)return ref}
+let bridgeReferral='', referralSubscribed=false;
+function rememberReferral(ref){
+ if(!ref||ref===new URLSearchParams(launch).get('vk_user_id'))return '';
+ if(!bridgeReferral)bridgeReferral=ref;
  return bridgeReferral;
 }
-async function prepareReferral(){
- if(incomingReferral()||!launch)return;
+function incomingReferral(){
+ const params=new URLSearchParams(location.search);
+ for(const raw of [location.hash,params.get('ref')?'ref='+params.get('ref'):'',params.get('vk_hash'),params.get('hash'),location.search,document.referrer]){
+  const ref=parseReferral(raw);if(ref)rememberReferral(ref);
+ }
+ return bridgeReferral;
+}
+function subscribeReferral(){
  const bridge=window.vkBridge;
- if(!bridge?.send)return;
- const capture=payload=>{
-  if(!payload||typeof payload!=='object')return;
-  for(const key of ['hash','vk_hash','vk_ref','ref']){
-   const raw=payload[key];
-   const ref=parseReferral(key==='ref'?'ref='+raw:raw);
-   if(ref&&!bridgeReferral)bridgeReferral=ref;
+ if(!bridge?.subscribe||referralSubscribed)return;
+ referralSubscribed=true;
+ bridge.subscribe(e=>{
+  const d=e?.detail?.data;
+  if(!d||!['VKWebAppUpdateConfig','VKWebAppLocationChanged','VKWebAppGetLaunchParamsResult'].includes(e.detail.type))return;
+  for(const key of ['location','hash','vk_hash','ref']){
+   const ref=parseReferral(key==='ref'?'ref='+d[key]:d[key]);
+   if(ref)rememberReferral(ref);
   }
- };
- const listener=e=>{if(e?.detail?.type==='VKWebAppUpdateConfig')capture(e.detail.data)};
- bridge.subscribe?.(listener);
+  if(bridgeReferral&&data&&!busy)api('state');
+ });
+}
+async function prepareReferral(){
+ incomingReferral();
+ subscribeReferral();
+ window.addEventListener('hashchange',()=>{if(incomingReferral()&&data&&!busy)api('state')});
+ if(!launch||!window.vkBridge?.send)return;
  try{
-  await Promise.race([
-   Promise.allSettled(['VKWebAppGetLaunchParams','VKWebAppGetConfig'].map(method=>Promise.resolve().then(()=>bridge.send(method)).then(capture))),
-   new Promise(resolve=>setTimeout(resolve,1500))
-  ]);
-  if(!incomingReferral())await new Promise(resolve=>setTimeout(resolve,300));
- }finally{/* Keep the launch-config listener for delayed VK events. */}
+  const result=await Promise.race([window.vkBridge.send('VKWebAppGetLaunchParams'),new Promise(resolve=>setTimeout(()=>resolve(null),1800))]);
+  if(result)for(const key of ['location','hash','vk_hash','ref'])rememberReferral(parseReferral(key==='ref'?'ref='+result[key]:result[key]));
+ }catch{}
 }
 async function copyReferral(){
  const link=referralLink();
@@ -2073,6 +2081,7 @@ setInterval(()=>{if(!data)return;if(modalMode==='compose'){const btn=$('modal-bo
 setInterval(()=>{if(!document.hidden&&!busy)api('state').then(ok=>{if(!ok)return;if(modalOpen){if(document.activeElement?.id!=='video-title-input')drawModal()}else if(modalMode==='details'&&activeDetail)showDetails(activeDetail,true);else if(modalMode==='comments')showComments(true);else if(modalMode==='notices')showNotices(true);else if(modalMode==='winter')showWinter(true);else if(modalMode==='pass')showPass(true);else if(modalMode==='contest')showContest(true);else if(modalMode==='appearance')showAppearance(true);else if(modalMode==='campaigns')showCampaigns(true);else if(modalMode==='support')showSupport(true)})},12000);
 window.addEventListener?.('online',()=>{if(!busy)api('state')});
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&!busy)api('state')});
+if(window.vkBridge)startBridge();else document.querySelector('script[src]').addEventListener('load',startBridge,{once:true});
 prepareReferral().catch(()=>{}).then(()=>api());
 </script>
 
