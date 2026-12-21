@@ -237,16 +237,16 @@ PAYMENT_MODE=os.environ.get("BLOGGER_PAYMENT_MODE","off")
 PAYMENT_TEST_IDS=vk_ids(os.environ.get("BLOGGER_PAYMENT_TEST_IDS",""))|ADMIN_IDS
 
 DONATE_CATALOG=[
-    dict(id="vip_forever",name="VIP навсегда",desc="Значок VIP в профиле и рейтинге, эксклюзивная толстовка.",price=15,decor=["vip_hood"],vip=True,cash=0,color="#9b78e9"),
-    dict(id="neon_studio",name="Неоновая студия",desc="Эксклюзивное кресло и постер — только оформление.",price=9,decor=["vip_chair","vip_wall"],vip=False,cash=0,color="#56c4cb"),
-    dict(id="ice_studio",name="Северное сияние",desc="Мятная подсветка и холодный неоновый постер.",price=7,decor=["vip_light","vip_aurora"],vip=False,cash=0,color="#84e0bc"),
-    dict(id="cash_5000",name="5 000 ₽",desc="5 000 игровых рублей на баланс.",price=10,decor=[],vip=False,cash=5000,color="#60c5a5"),
-    dict(id="cash_20000",name="20 000 ₽",desc="20 000 игровых рублей на баланс.",price=29,decor=[],vip=False,cash=20000,color="#60c5a5"),
-    # Existing SKUs and prices stay immutable. Bonus amounts are included in cash.
-    dict(id="cash_30000",name="30 000 ₽",desc="25 000 игровых рублей + 5 000 бонусом.",price=39,decor=[],vip=False,cash=30000,bonus_cash=5000,color="#65d3ce"),
-    dict(id="cash_50000",name="50 000 ₽",desc="40 000 игровых рублей + 10 000 бонусом.",price=59,decor=[],vip=False,cash=50000,bonus_cash=10000,color="#82ddd2"),
-    dict(id="creator_studio",name="Creator Studio",desc="Фирменная толстовка, кресло, подсветка и постер.",price=24,decor=["creator_hood","creator_chair","creator_light","creator_wall"],vip=False,cash=0,color="#65ded2",collection="creator"),
-    dict(id="winter_studio",name="Зимняя сказка",desc="Праздничная одежда, кресло, подсветка и морозный постер.",price=19,decor=["winter_hood","winter_chair","winter_light","winter_wall"],vip=False,cash=0,color="#b8dfff",collection="winter"),
+    dict(id="vip_forever",name="VIP навсегда",desc="Значок VIP в профиле и рейтинге, эксклюзивная толстовка.",price=99,decor=["vip_hood"],vip=True,cash=0,color="#9b78e9"),
+    dict(id="neon_studio",name="Неоновая студия",desc="Эксклюзивное кресло и постер — только оформление.",price=39,decor=["vip_chair","vip_wall"],vip=False,cash=0,color="#56c4cb"),
+    dict(id="ice_studio",name="Северное сияние",desc="Мятная подсветка и холодный неоновый постер.",price=29,decor=["vip_light","vip_aurora"],vip=False,cash=0,color="#84e0bc"),
+    dict(id="cash_5000",name="5 000 ₽",desc="5 000 игровых рублей на баланс.",price=29,decor=[],vip=False,cash=5000,color="#60c5a5"),
+    dict(id="cash_20000",name="20 000 ₽",desc="20 000 игровых рублей на баланс.",price=89,decor=[],vip=False,cash=20000,color="#60c5a5"),
+    # V20: keep SKUs and rewards stable. New quotes use current prices; existing orders use their stored receipt price. Bonus amounts are included in cash.
+    dict(id="cash_30000",name="30 000 ₽",desc="25 000 игровых рублей + 5 000 бонусом.",price=119,decor=[],vip=False,cash=30000,bonus_cash=5000,color="#65d3ce"),
+    dict(id="cash_50000",name="50 000 ₽",desc="40 000 игровых рублей + 10 000 бонусом.",price=179,decor=[],vip=False,cash=50000,bonus_cash=10000,color="#82ddd2"),
+    dict(id="creator_studio",name="Creator Studio",desc="Фирменная толстовка, кресло, подсветка и постер.",price=99,decor=["creator_hood","creator_chair","creator_light","creator_wall"],vip=False,cash=0,color="#65ded2",collection="creator"),
+    dict(id="winter_studio",name="Зимняя сказка",desc="Праздничная одежда, кресло, подсветка и морозный постер.",price=79,decor=["winter_hood","winter_chair","winter_light","winter_wall"],vip=False,cash=0,color="#b8dfff",collection="winter"),
 ]
 DECOR.extend([
     dict(id="vip_hood",slot="hood",name="VIP: лаванда",color="#a28ae8",price=None,followers=0),
@@ -1887,7 +1887,7 @@ def public_state(db,uid,p,now,message=""):
     week_place=db.execute("SELECT COUNT(*) FROM creators WHERE uid LIKE ? AND NOT EXISTS(SELECT 1 FROM admin_bans b WHERE b.uid=creators.uid) AND week_start=? AND week_league=? AND (week_views>? OR (week_views=? AND uid<?))",(scope,wk,league["id"],p["week_views"],p["week_views"],uid)).fetchone()[0]+1 if p["week_views"] else None
     return dict(player=safe,admin=admin_available(uid),admin_auth=ADMIN_AUTH if admin_available(uid) else None,donation=public_donation(db,uid,p),campaigns=public_campaigns(db,uid,p,now),support=public_support(db,uid),genres=GENRES,formats=[dict(f,energy=energy_cost(p,f),base_energy=f["energy"]) for f in FORMATS],gear=GEAR,stages=STAGES,ads=ADS,
                 trends=trend(now),ranking=rank,place=position,incoming=incoming,now=now,energy_period=ENERGY_PERIOD,
-                day_end=(int(now//86400)+1)*86400,milestones=MILESTONES,promotion=PROMOTION,version=19,cover_count=COVER_COUNT,notices=p.get("notices",[]),plaques=[dict(a,earned=a["id"] in p.get("plaques_seen",[]) or p["subs"]>=a["minimum"]) for a in PLAQUES],event=public_event(p),message=message,demo=uid.startswith("demo:"),comments=COMMENTS,
+                day_end=(int(now//86400)+1)*86400,milestones=MILESTONES,promotion=PROMOTION,version=20,cover_count=COVER_COUNT,notices=p.get("notices",[]),plaques=[dict(a,earned=a["id"] in p.get("plaques_seen",[]) or p["subs"]>=a["minimum"]) for a in PLAQUES],event=public_event(p),message=message,demo=uid.startswith("demo:"),comments=COMMENTS,
                 publish_wait=max(0,math.ceil(p["last_publish"]+PUBLISH_COOLDOWN-now)),trend_factor=TREND_FACTOR,boost_factor=BOOST_FACTOR,
                 promotion_factor=PROMOTE_FACTOR,battles=public_battles(db,uid,now),weekly=weekly,week_end=wk+604800,week_place=week_place,
                 specialties=[specialty(p,g["id"]) for g in GENRES],team=TEAM,studio_themes=STUDIO_THEMES,studio_rooms=STUDIO_ROOMS,
@@ -1929,7 +1929,7 @@ class Handler(BaseHTTPRequestHandler):
         if path in ("/","/index.html"):
             self.reply(200,(ROOT/"index.html").read_bytes(),"text/html; charset=utf-8")
         elif path=="/health":
-            self.reply(200,{"ok":True,"game":"blogger","version":19})
+            self.reply(200,{"ok":True,"game":"blogger","version":20})
         else:self.reply(404,{"error":"Не найдено"})
     def do_payment(self):
         try:
