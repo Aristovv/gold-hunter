@@ -325,7 +325,7 @@ def payment_callback(db,fields,now):
             return payment_ok(order,receipt["id"])
         if receipt["state"]=="refunded":return payment_ok(order,receipt["id"])
         if not db.execute("SELECT 1 FROM creators WHERE uid=?",(uid,)).fetchone():return payment_error(2,"User unavailable",False)
-        if mode=="live":
+        if mode=="live" and not db.execute("SELECT 1 FROM admin_reset_revoked_orders WHERE order_id=?",(receipt["id"],)).fetchone():
             p=load_player(db,uid,now);career_init(p);refresh(p,now)
             reward=json.loads(receipt["reward"])
             if reward["cash"]:
@@ -573,11 +573,74 @@ def admin_support(db):
                 FROM support_tickets ORDER BY CASE WHEN status='open' THEN 0 ELSE 1 END,id DESC LIMIT 50""")])
 
 
+# V18: full career reset. All changes and the snapshots commit together.
+# Receipts, promo claims, support, bans and existing refund debt are not gameplay.
+RESET_TABLES=("season_scores","weekly_goals","tournament_results","winter_progress","winter_days","winter_results")
+def admin_reset(db,operator,data,now):
+    scope=data.get("scope");target=data.get("target","");reason=data.get("reason","")
+    rid=data.get("request_id","");expected=data.get("expected_count")
+    if scope not in ("one","all"):raise GameError("Выбери область сброса.")
+    if not isinstance(target,str) or (scope=="one" and not re.fullmatch(r"vk:[1-9][0-9]{0,18}",target)) or (scope=="all" and target):
+        raise GameError("Неверный игрок.")
+    if not isinstance(reason,str) or not 3<=len(reason.strip())<=200:raise GameError("Укажи причину (3–200 символов).")
+    if not isinstance(rid,str) or not re.fullmatch(r"[a-f0-9-]{36}",rid):raise GameError("Неверный номер операции.")
+    if type(expected) is not int or expected<1 or (scope=="one" and expected!=1):raise GameError("Неверное количество игроков.")
+    phrase="СБРОСИТЬ ВСЕХ" if scope=="all" else "СБРОСИТЬ "+target
+    if data.get("confirmation")!=phrase:raise GameError("Введи точную фразу подтверждения.")
+    fingerprint=json.dumps(["admin_reset",scope,target,reason.strip(),expected],ensure_ascii=False,separators=(",",":"))
+    previous=db.execute("SELECT fingerprint FROM admin_log WHERE operator=? AND request_id=?",(operator,rid)).fetchone()
+    if previous:
+        if previous["fingerprint"]!=fingerprint:raise GameError("Номер операции уже использован.")
+        return "Сброс уже выполнен."
+    targets=[r[0] for r in db.execute("SELECT uid FROM creators WHERE uid LIKE 'vk:%' ORDER BY uid")] if scope=="all" else [r[0] for r in db.execute("SELECT uid FROM creators WHERE uid=?",(target,))]
+    if len(targets)!=expected:raise GameError("Количество игроков изменилось. Обнови список и подтверди заново.")
+    # Back up before touching any shared competition row, even when both players reset.
+    for player in targets:
+        snapshot={"creator":dict(db.execute("SELECT * FROM creators WHERE uid=?",(player,)).fetchone())}
+        for table in RESET_TABLES:
+            snapshot[table]=[dict(r) for r in db.execute(f"SELECT * FROM {table} WHERE uid=?",(player,))]
+        for table in ("battles","collabs"):
+            snapshot[table]=[dict(r) for r in db.execute(f"SELECT * FROM {table} WHERE sender=? OR receiver=?",(player,player))]
+        snapshot["battle_claims"]=[dict(r) for r in db.execute("SELECT * FROM battle_claims WHERE uid=?",(player,))]
+        snapshot["battle_entries"]=[dict(r) for r in db.execute("SELECT * FROM battle_entries WHERE uid=?",(player,))]
+        snapshot["paid_orders"]=[r[0] for r in db.execute("SELECT id FROM donation_orders WHERE receiver=? AND mode='live' AND state='paid'",(player,))]
+        db.execute("INSERT INTO admin_reset_backups(operator,request_id,uid,created,snapshot) VALUES(?,?,?,?,?)",
+                   (operator,rid,player,int(now),json.dumps(snapshot,ensure_ascii=False,separators=(",",":"))))
+    for player in targets:
+        old=load_player(db,player,now)
+        fresh=new_player(player,now)
+        if "vk_profile" in old:fresh["vk_profile"]=old["vk_profile"]
+        fresh["joined"]=old.get("joined",now)
+        fresh["reset_at"]=now
+        career_init(fresh)
+        # A previous real refund remains a financial record, not a game perk.
+        fresh["donation_debt"]=max(0,old.get("donation_debt",0))
+        collect_debt(fresh)
+        for table in RESET_TABLES:
+            db.execute(f"DELETE FROM {table} WHERE uid=?",(player,))
+        # Never let an old completed battle restore a reset player's reward.
+        # The opponent's completed results and unclaimed rewards remain available.
+        db.execute("""INSERT OR IGNORE INTO battle_claims(battle_id,uid,reward)
+            SELECT id,?,0 FROM battles WHERE (sender=? OR receiver=?) AND status='active' AND ends<=?""",(player,player,player,now))
+        db.execute("UPDATE battles SET status='cancelled' WHERE (sender=? OR receiver=?) AND (status='pending' OR (status='active' AND ends>?))",(player,player,now))
+        db.execute("UPDATE collabs SET status='declined' WHERE (sender=? OR receiver=?) AND status='pending'",(player,player))
+        # Receipts remain immutable and idempotent. A later refund of revoked
+        # rewards must not debit the new career or revoke a new purchase.
+        db.execute("""INSERT OR IGNORE INTO admin_reset_revoked_orders(order_id)
+            SELECT id FROM donation_orders WHERE receiver=? AND mode='live' AND state='paid'""",(player,))
+        save_player(db,player,fresh)
+    db.execute("INSERT INTO admin_log(operator,target,action,reason,created,request_id,fingerprint) VALUES(?,?,?,?,?,?,?)",
+               (operator,target if scope=="one" else "Все игроки","Полный сброс: "+str(len(targets)),reason.strip(),int(now),rid,fingerprint))
+    return "Полный сброс: "+str(len(targets))+" игрок(ов)."
+
 def admin_action(db,uid,data,now):
     cmd=data.get("action")
-    if cmd not in ("admin_dashboard","admin_adjust","admin_ban","admin_unban","admin_support_reply")+CAMPAIGN_COMMANDS:
+    if cmd not in ("admin_dashboard","admin_adjust","admin_ban","admin_unban","admin_support_reply","admin_reset")+CAMPAIGN_COMMANDS:
         raise GameError("Неизвестная команда.")
-    if cmd=="admin_support_reply":
+    reset_message=""
+    if cmd=="admin_reset":
+        reset_message=admin_reset(db,uid,data,now)
+    elif cmd=="admin_support_reply":
         admin_support_reply(db,uid,data,now)
     elif cmd in CAMPAIGN_COMMANDS:
         admin_campaign_action(db,uid,data,now)
@@ -627,7 +690,7 @@ def admin_action(db,uid,data,now):
                 blocked=db.execute("SELECT COUNT(*) FROM admin_bans").fetchone()[0],orders=counts[0],votes=counts[1],mode=PAYMENT_MODE,
                 audit=[dict(r) for r in db.execute("SELECT operator,target,action,reason,created FROM admin_log ORDER BY id DESC LIMIT 20")],
                 purchases=[dict(r) for r in db.execute("SELECT receiver,sku,price,state,mode,updated FROM donation_orders ORDER BY id DESC LIMIT 20")],
-                message="Сохранено" if cmd!="admin_dashboard" else "")
+                reset_available=True,message=reset_message or ("Сохранено" if cmd!="admin_dashboard" else ""))
 
 SEASON_PERIOD=14*86400
 SEASON_GOALS=(8,22,40)
@@ -891,6 +954,10 @@ def init_db():
         db.execute("CREATE INDEX IF NOT EXISTS support_status ON support_tickets(status,id DESC)")
         db.execute("CREATE TABLE IF NOT EXISTS admin_bans(uid TEXT PRIMARY KEY,reason TEXT NOT NULL,created INTEGER NOT NULL)")
         db.execute("""CREATE TABLE IF NOT EXISTS admin_log(id INTEGER PRIMARY KEY AUTOINCREMENT,operator TEXT NOT NULL,target TEXT NOT NULL,action TEXT NOT NULL,reason TEXT NOT NULL,created INTEGER NOT NULL,request_id TEXT NOT NULL,fingerprint TEXT NOT NULL,UNIQUE(operator,request_id))""")
+        db.execute("""CREATE TABLE IF NOT EXISTS admin_reset_backups(
+            operator TEXT NOT NULL,request_id TEXT NOT NULL,uid TEXT NOT NULL,created INTEGER NOT NULL,
+            snapshot TEXT NOT NULL,PRIMARY KEY(operator,request_id,uid))""")
+        db.execute("CREATE TABLE IF NOT EXISTS admin_reset_revoked_orders(order_id INTEGER PRIMARY KEY)")
         db.execute("""CREATE TABLE IF NOT EXISTS season_scores(
             uid TEXT NOT NULL,season INTEGER NOT NULL,league TEXT NOT NULL,day INTEGER NOT NULL,day_count INTEGER NOT NULL,points INTEGER NOT NULL,claimed INTEGER NOT NULL,PRIMARY KEY(uid,season))""")
         db.execute("CREATE INDEX IF NOT EXISTS season_rank ON season_scores(season,league,points DESC,uid)")
@@ -1380,7 +1447,7 @@ def battle_action(db,uid,p,data,now):
 
 def public_battles(db,uid,now):
     rows=db.execute("""SELECT * FROM battles WHERE (sender=? OR receiver=?) AND
-      ((status='pending' AND created>?) OR status='active') ORDER BY created DESC LIMIT 50""",(uid,uid,now-BATTLE_PERIOD))
+      ((status='pending' AND created>?) OR status='active') AND created>=? ORDER BY created DESC LIMIT 50""",(uid,uid,now-BATTLE_PERIOD,load_player(db,uid,now).get("reset_at",0)))
     result=[]
     for r in rows:
         other=r["receiver"] if uid==r["sender"] else r["sender"]
@@ -1807,7 +1874,7 @@ def public_state(db,uid,p,now,message=""):
     week_place=db.execute("SELECT COUNT(*) FROM creators WHERE uid LIKE ? AND NOT EXISTS(SELECT 1 FROM admin_bans b WHERE b.uid=creators.uid) AND week_start=? AND week_league=? AND (week_views>? OR (week_views=? AND uid<?))",(scope,wk,league["id"],p["week_views"],p["week_views"],uid)).fetchone()[0]+1 if p["week_views"] else None
     return dict(player=safe,admin=admin_available(uid),admin_auth=ADMIN_AUTH if admin_available(uid) else None,donation=public_donation(db,uid,p),campaigns=public_campaigns(db,uid,p,now),support=public_support(db,uid),genres=GENRES,formats=[dict(f,energy=energy_cost(p,f),base_energy=f["energy"]) for f in FORMATS],gear=GEAR,stages=STAGES,ads=ADS,
                 trends=trend(now),ranking=rank,place=position,incoming=incoming,now=now,energy_period=ENERGY_PERIOD,
-                day_end=(int(now//86400)+1)*86400,milestones=MILESTONES,promotion=PROMOTION,version=17,cover_count=COVER_COUNT,notices=p.get("notices",[]),plaques=[dict(a,earned=a["id"] in p.get("plaques_seen",[]) or p["subs"]>=a["minimum"]) for a in PLAQUES],event=public_event(p),message=message,demo=uid.startswith("demo:"),comments=COMMENTS,
+                day_end=(int(now//86400)+1)*86400,milestones=MILESTONES,promotion=PROMOTION,version=18,cover_count=COVER_COUNT,notices=p.get("notices",[]),plaques=[dict(a,earned=a["id"] in p.get("plaques_seen",[]) or p["subs"]>=a["minimum"]) for a in PLAQUES],event=public_event(p),message=message,demo=uid.startswith("demo:"),comments=COMMENTS,
                 publish_wait=max(0,math.ceil(p["last_publish"]+PUBLISH_COOLDOWN-now)),trend_factor=TREND_FACTOR,boost_factor=BOOST_FACTOR,
                 promotion_factor=PROMOTE_FACTOR,battles=public_battles(db,uid,now),weekly=weekly,week_end=wk+604800,week_place=week_place,
                 specialties=[specialty(p,g["id"]) for g in GENRES],team=TEAM,studio_themes=STUDIO_THEMES,studio_rooms=STUDIO_ROOMS,
@@ -1849,7 +1916,7 @@ class Handler(BaseHTTPRequestHandler):
         if path in ("/","/index.html"):
             self.reply(200,(ROOT/"index.html").read_bytes(),"text/html; charset=utf-8")
         elif path=="/health":
-            self.reply(200,{"ok":True,"game":"blogger","version":17})
+            self.reply(200,{"ok":True,"game":"blogger","version":18})
         else:self.reply(404,{"error":"Не найдено"})
     def do_payment(self):
         try:
