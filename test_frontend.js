@@ -549,6 +549,46 @@ console.log('Version 14 promotions, gifts and news render tests passed.');
  vm.runInContext('closeModal()',context);
  console.log('Version 18 full reset confirmation and request tests passed.');
 
+ state.version=19;state.admin=false;state.winter.active=true;
+ const setItems=[
+ ['creator','hood','Толстовка «Creator»','#1b8c93'],['creator','chair','Кресло «Creator»','#367d85'],
+ ['creator','light','Бирюзовый неон','#79f0db'],['creator','wall','Постер «Хайп»','#63dfd0'],
+ ['winter','hood','Толстовка «Снежинка»','#729dce'],['winter','chair','Кресло «Мороз»','#7198b9'],
+ ['winter','light','Полярное сияние','#c5eaff'],['winter','wall','Постер «Снежная ночь»','#bed7f7']
+ ].map(([collection,slot,name,color])=>({id:collection+'_'+slot,slot,name,color,price:null,followers:0}));
+ state.decor_items.push(...setItems);
+ state.donation.catalog.push(
+ {id:'cash_20000',name:'20 000 ₽',price:29,cash:20000,decor:[]},
+ {id:'cash_30000',name:'30 000 ₽',price:39,cash:30000,bonus_cash:5000,decor:[]},
+ {id:'cash_50000',name:'50 000 ₽',price:59,cash:50000,bonus_cash:10000,decor:[]},
+ {id:'creator_studio',name:'Creator Studio',price:24,cash:0,collection:'creator',decor:setItems.slice(0,4).map(x=>x.id)},
+ {id:'winter_studio',name:'Зимняя сказка',price:19,cash:0,collection:'winter',decor:setItems.slice(4).map(x=>x.id)}
+ );
+ state.donation.mode='off';
+ const beforeDecor=JSON.stringify([state.player.decor_owned,state.player.decor_equipped]);
+ vm.runInContext('tab="shop";shopMode="donate";render()',context);
+ const shop19=document.getElementById('main').innerHTML;
+ assert(shop19.includes('Зимняя коллекция')&&shop19.includes('Creator Studio')&&shop19.includes('Зимняя сказка'));
+ for(const item of state.donation.catalog)assert(shop19.includes('data-item="'+item.id+'" disabled'));
+ assert(shop19.includes('39 голосов')&&shop19.includes('59 голосов')&&shop19.includes('24 голоса')&&shop19.includes('19 голосов'));
+ assert(shop19.includes('donate-bonus">+'+vm.runInContext('money(5000)',context)));
+ assert(shop19.includes('donate-bonus">+'+vm.runInContext('money(10000)',context)));
+ for(const item of setItems)assert(shop19.includes(item.name));
+ for(const mode of ['donate-winter','donate-creator'])assert(shop19.includes('id="studio-back-'+mode+'"'));
+ assert.strictEqual(JSON.stringify([state.player.decor_owned,state.player.decor_equipped]),beforeDecor);
+ state.donation.mode='live';
+ vm.runInContext('render()',context);
+ assert(!document.getElementById('main').innerHTML.includes('data-item="winter_studio" disabled'));
+ state.donation.catalog.find(i=>i.id==='winter_studio').owned=true;
+ state.donation.mode='test';
+ vm.runInContext('render()',context);
+ const owned19=document.getElementById('main').innerHTML;
+ assert(owned19.includes('data-item="winter_studio" disabled'));
+ assert(owned19.includes('Открыть оформление →'));
+ assert(owned19.includes('Тестовый режим · игровой баланс не изменяется'));
+ console.log('Version 19 donation cards, bonuses, collection previews and purchase states passed.');
+
+
 
 
 })().catch(err=>{console.error(err);process.exitCode=1});
