@@ -11,6 +11,8 @@ import sqlite3
 import time
 import uuid
 import unicodedata
+import threading
+from collections import OrderedDict, deque
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qsl, urlencode, urlsplit
@@ -1181,6 +1183,27 @@ def vk_identity(raw, now=None):
         return "vk:"+uid
     except (ValueError, KeyError, TypeError):
         return None
+
+# Bounded in-process per-account request limiter; payment callbacks are separate.
+_request_lock=threading.Lock()
+_request_windows=OrderedDict()
+def request_allowed(uid,action):
+    now=time.monotonic()
+    group="community" if action=="community_status" else "admin" if action.startswith("admin_") else "game"
+    limit={"community":12,"admin":90,"game":180}[group]
+    key=(uid,group)
+    with _request_lock:
+        q=_request_windows.get(key)
+        if q is None:
+            if len(_request_windows)>=20000:
+                _request_windows.popitem(last=False)
+            q=deque()
+            _request_windows[key]=q
+        _request_windows.move_to_end(key)
+        while q and q[0]<=now-60:q.popleft()
+        if len(q)>=limit:return False
+        q.append(now)
+        return True
 
 def identity(data):
     raw = data.get("launch","")
@@ -2397,6 +2420,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Cache-Control","no-store")
         self.send_header("X-Content-Type-Options","nosniff")
         self.send_header("Referrer-Policy","no-referrer")
+        self.send_header("X-XSS-Protection","0")
         self.send_header("Content-Length",str(len(body)))
         self.end_headers()
         self.wfile.write(body)
@@ -2456,7 +2480,12 @@ class Handler(BaseHTTPRequestHandler):
         uid=identity(data)
         if not uid:
             self.reply(401,{"error":"Открой игру через ВКонтакте. Если она уже открыта — перезапусти приложение."});return
-        if data.get("action")=="community_status":
+        cmd=data.get("action")
+        if not isinstance(cmd,str) or not 1<=len(cmd)<=80:
+            self.reply(400,{"error":"Неверная команда"});return
+        if not request_allowed(uid,cmd):
+            self.reply(429,{"error":"Слишком много запросов. Подожди немного."});return
+        if cmd=="community_status":
             self.reply(200,community_status(uid));return
         now=time.time()
         try:
