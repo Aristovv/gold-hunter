@@ -1303,6 +1303,18 @@ def referral_pay(db, uid, player, key, amount, now):
     if cur.rowcount == 1:
         player["cash"] += amount
 
+def referral_count_bonus(db, uid, p, now):
+    if not uid.startswith("vk:") or banned(db, uid):
+        return
+    total = db.execute(
+        "SELECT COUNT(*) FROM referral_links r JOIN creators c ON c.uid=r.invited "
+        "WHERE r.inviter=? AND NOT EXISTS (SELECT 1 FROM admin_bans b WHERE b.uid=r.invited)",
+        (uid,)
+    ).fetchone()[0]
+    for count, amount in REF_ACTIVE:
+        if total >= count:
+            referral_pay(db, uid, p, "active:" + str(count), amount, now)
+
 def referral_update(db, uid, p, now):
     row = db.execute(
         "SELECT inviter FROM referral_links WHERE invited=?",
@@ -1325,16 +1337,7 @@ def referral_update(db, uid, p, now):
                 amount, now)
     if subs >= 100:
         referral_pay(db, uid, p, "welcome", 500, now)
-    active = db.execute(
-        "SELECT COUNT(*) FROM referral_links r "
-        "JOIN referral_rewards w ON w.uid=r.inviter "
-        "AND w.reward_key=('friend:' || r.invited || ':100') "
-        "WHERE r.inviter=?", (inviter,)
-    ).fetchone()[0]
-    for count, amount in REF_ACTIVE:
-        if active >= count:
-            referral_pay(db, inviter, other,
-                "active:" + str(count), amount, now)
+    referral_count_bonus(db, inviter, other, now)
     if other["cash"] != before:
         save_player(db, inviter, other)
 
@@ -2577,6 +2580,7 @@ class Handler(BaseHTTPRequestHandler):
                     self.reply(409,{"error":str(e)});return
                 collect_debt(p)
                 referral_update(db,uid,p,now)
+                referral_count_bonus(db,uid,p,now)
                 contest_tick(db,uid,p,contest_before,now)
                 save_player(db,uid,p)
                 db.commit()
