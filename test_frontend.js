@@ -517,6 +517,38 @@ console.log('Version 14 promotions, gifts and news render tests passed.');
 
  vm.runInContext('closeModal()',context);
  console.log('Version 17 winter event render tests passed.');
+ state.version=18;state.admin=true;state.admin_auth='vk';
+ const resetDashboard={mode:'test',query:'one',page:0,total:1,players:25,blocked:0,orders:0,votes:0,audit:[],purchases:[],campaigns:[],reset_available:true,users:[{id:'vk:100',name:'Канал',profile:{first_name:'Иван',last_name:'Иванов'},subs:10,cash:600,energy:12,videos:3,banned:false}]};
+ requests=[];
+ context.fetch=async (url,options)=>{
+   const req=JSON.parse(options.body);requests.push(req);
+   return {ok:true,json:async()=>req.action==='state'?state:resetDashboard};
+ };
+ await vm.runInContext('showAdmin()',context);
+ assert(document.getElementById('modal-body').innerHTML.includes('Обнулить всех игроков'));
+ assert(!document.getElementById('modal-body').innerHTML.includes('Обнулить игрока'));
+ await vm.runInContext('adminClick("admin_select",{dataset:{item:"vk:100"}})',context);
+ assert(document.getElementById('modal-body').innerHTML.includes('Обнулить игрока'));
+ document.getElementById('admin-reset-reason-one').value='Проверка';
+ await vm.runInContext('adminClick("admin_reset_prepare",{dataset:{item:"one"}})',context);
+ assert(document.getElementById('modal-body').innerHTML.includes('СБРОСИТЬ vk:100'));
+ assert.strictEqual(requests.length,1);
+ document.getElementById('admin-reset-confirmation').value='нет';
+ await vm.runInContext('adminClick("admin_reset_commit",{})',context);
+ assert.strictEqual(requests.length,1);
+ await vm.runInContext('adminClick("admin_cancel",{})',context);
+ document.getElementById('admin-reset-reason-all').value='Проверка';
+ await vm.runInContext('adminClick("admin_reset_prepare",{dataset:{item:"all"}})',context);
+ assert(document.getElementById('modal-body').innerHTML.includes('СБРОСИТЬ ВСЕХ'));
+ assert.strictEqual(requests.length,1);
+ document.getElementById('admin-reset-confirmation').value='СБРОСИТЬ ВСЕХ';
+ await vm.runInContext('adminClick("admin_reset_commit",{})',context);
+ assert.strictEqual(requests[1].action,'admin_reset');assert.strictEqual(requests[1].scope,'all');
+ assert.strictEqual(requests[1].expected_count,25);assert.strictEqual(requests[1].target,'');
+ assert.strictEqual(requests[1].confirmation,'СБРОСИТЬ ВСЕХ');
+ vm.runInContext('closeModal()',context);
+ console.log('Version 18 full reset confirmation and request tests passed.');
+
 
 
 })().catch(err=>{console.error(err);process.exitCode=1});
