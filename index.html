@@ -1368,7 +1368,8 @@ function donationPanel(){
  const d=data.donation;if(!d)return headerTitle('Донат','Магазин пока недоступен.');
  const enabled=d.mode==='live'||d.mode==='test';
  const vip=d.catalog.find(i=>i.vip);
- const cash=d.catalog.filter(i=>i.cash>0).sort((a,b)=>a.price-b.price);
+ const bundles=d.catalog.filter(i=>i.bundle);
+ const cash=d.catalog.filter(i=>i.cash>0&&!i.bundle).sort((a,b)=>a.price-b.price);
  const winter=d.catalog.filter(i=>i.collection==='winter'&&!i.cash&&!i.vip);
  const collections=d.catalog.filter(i=>i.collection==='creator'&&!i.cash&&!i.vip);
  const rest=d.catalog.filter(i=>!i.cash&&!i.vip&&!i.profile_slot&&!i.season_pass&&!['creator','winter'].includes(i.collection));
@@ -1377,6 +1378,7 @@ function donationPanel(){
  return '<section class="donate-shop"><div class="donate-header"><h2>Донат</h2><p>Игровые рубли и эксклюзивный стиль</p></div>'+
  '<div class="donate-status '+(d.mode==='live'?'live':d.mode==='test'?'test':'off')+'"><span class="donate-status-dot" aria-hidden="true"></span>'+(d.mode==='test'?'Тестовый режим · игровой баланс не изменяется':enabled?'Оплата голосами ВКонтакте':'Оплата пока выключена')+'</div>'+
  (d.debt?'<div class="card"><strong>Остаток возврата: '+money(d.debt)+'</strong><p class="tiny">Погашается из следующих начислений игровых рублей.</p></div>':'')+vipCard+passEntry(true)+
+ (bundles.length?section('Эксклюзивные наборы','Разовая покупка')+bundles.map(i=>'<article class="card donate-item"><div class="donate-icon">🎁</div><div class="grow"><h3>'+esc(i.name)+'</h3><div class="subtext">'+esc(i.desc)+'</div></div>'+donateButton(i,enabled)+'</article>').join(''):'')+
  (cash.length?section('Игровые рубли','На баланс канала')+'<div class="donate-cash-grid">'+cash.map(i=>donateCashCard(i,enabled)).join('')+'</div>':'')+
  profileShop(d,enabled)+
  (winter.length?section('Зимняя коллекция')+winter.map(i=>donateCollection(i,enabled)).join(''):'')+
