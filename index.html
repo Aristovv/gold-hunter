@@ -1863,7 +1863,7 @@ ${(r.levels||[]).map(a=>`
 <span>${number(a[0])} подписчиков</span>
 <b>${money(a[1])}</b>
 </div>`).join('')}
-<h3>Бонусы за активных друзей</h3>
+<h3>Бонусы за приглашённых друзей</h3><p class="tiny">Подписчики друзей не важны. Каждый бонус начисляется один раз.</p>
 ${(r.bonuses||[]).map(a=>`
 <div style="display:flex;justify-content:space-between;padding:8px 0">
 <span>Друзей: ${number(a[0])}</span>
