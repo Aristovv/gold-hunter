@@ -2037,10 +2037,48 @@ def public_tournament(db,uid,now,p=None):
         "SELECT week,place,score,reward,league FROM tournament_results WHERE uid=? AND claimed=0 ORDER BY week DESC LIMIT 20",(uid,))]
     return dict(prizes=league["prizes"],league=league["id"],league_subs=p.get("week_subs",p["subs"]),leagues=LEAGUES,week=week_start(now),last_week=latest,winners=winners,pending=pending)
 
+def v2_action(p,data,now):
+    cmd=data["action"]
+    day=int(now//86400)
+    v=p.setdefault("v2",{})
+    if cmd=="v2_daily":
+        if v.get("daily_day",-1)>=day:raise GameError("Награда уже получена.")
+        streak=v.get("streak",0)+1 if v.get("daily_day")==day-1 else 1
+        reward=20+min(30,streak)*5
+        v.update(daily_day=day,streak=streak)
+        p["cash"]+=reward
+        return "Награда: "+str(reward)+" ₽"
+    if cmd=="v2_live_start":
+        if v.get("live") or v.get("live_day")==day:raise GameError("Эфир уже начат или проведён сегодня.")
+        if p["energy"]<15:raise GameError("Нужно 15 энергии.")
+        if p["energy"]==100:p["energy_at"]=now
+        p["energy"]-=15
+        v["live_day"]=day
+        v["live"]=dict(start=now,interactions=0,last=0,base=min(500,3+int(math.sqrt(max(0,p["subs"])))))
+        return "Эфир начался!"
+    live=v.get("live")
+    if not live:raise GameError("Нет активного эфира.")
+    if cmd=="v2_live_chat":
+        if now-live["start"]>=120 or live["interactions"]>=5 or now-live["last"]<10:raise GameError("Действие пока недоступно.")
+        live["last"]=now
+        live["interactions"]+=1
+        return "Зрители оценили общение!"
+    if cmd=="v2_live_finish":
+        if now-live["start"]<30:raise GameError("Эфир должен длиться хотя бы 30 секунд.")
+        seconds=min(120,int(now-live["start"]))
+        viewers=live["base"]+live["interactions"]*2
+        reward=min(250,viewers*seconds//60)
+        p["cash"]+=reward
+        v["last_live"]=dict(viewers=viewers,reward=reward,seconds=seconds)
+        v["live"]=None
+        return "Эфир завершён: "+str(reward)+" ₽"
+    raise GameError("Неизвестная команда.")
+
 def action(db,uid,p,data,now):
     cmd=data.get("action","state")
     day=int(now//86400)
     if cmd=="state": return ""
+    if cmd in ("v2_daily","v2_live_start","v2_live_chat","v2_live_finish"):return v2_action(p,data,now)
     if cmd in ("appearance_equip","appearance_reset"):return appearance_action(p,data)
     if cmd=="pass_claim":return claim_season_pass(db,uid,p,now)
     if isinstance(cmd,str) and cmd.startswith("winter_"):return winter_action(db,uid,p,data,now)
