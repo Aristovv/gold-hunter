@@ -2042,12 +2042,17 @@ def v2_action(p,data,now):
     day=int(now//86400)
     v=p.setdefault("v2",{})
     if cmd=="v2_daily":
-        if v.get("daily_day",-1)>=day:raise GameError("Награда уже получена.")
-        streak=v.get("streak",0)+1 if v.get("daily_day")==day-1 else 1
-        reward=20+min(30,streak)*5
-        v.update(daily_day=day,streak=streak)
+        raise GameError("Получите подарок в общем календаре.")
+    if cmd=="v2_achievement":
+        goals={"posts10":(10,300),"posts50":(50,1200),"posts100":(100,3000)}
+        key=data.get("item")
+        if not isinstance(key,str) or key not in goals:raise GameError("Достижение не найдено.")
+        target,reward=goals[key]
+        claimed=v.setdefault("achievements",[])
+        if key in claimed or p["count"]<target:raise GameError("Награда недоступна.")
+        claimed.append(key)
         p["cash"]+=reward
-        return "Награда: "+str(reward)+" ₽"
+        return f"Награда за достижение: +{reward} ₽"
     if cmd=="v2_live_start":
         if v.get("live") or v.get("live_day")==day:raise GameError("Эфир уже начат или проведён сегодня.")
         if p["energy"]<15:raise GameError("Нужно 15 энергии.")
@@ -2078,7 +2083,7 @@ def action(db,uid,p,data,now):
     cmd=data.get("action","state")
     day=int(now//86400)
     if cmd=="state": return ""
-    if cmd in ("v2_daily","v2_live_start","v2_live_chat","v2_live_finish"):return v2_action(p,data,now)
+    if cmd in ("v2_daily","v2_achievement","v2_live_start","v2_live_chat","v2_live_finish"):return v2_action(p,data,now)
     if cmd in ("appearance_equip","appearance_reset"):return appearance_action(p,data)
     if cmd=="pass_claim":return claim_season_pass(db,uid,p,now)
     if isinstance(cmd,str) and cmd.startswith("winter_"):return winter_action(db,uid,p,data,now)
@@ -2215,7 +2220,7 @@ def action(db,uid,p,data,now):
         p["studio_event"]=None
         return "Событие завершено!"+(f" +{reward} ₽." if reward else "")+(f" Бонус охвата на {option['boost']} видео." if option["boost"] else "")
     if cmd=="login":
-        if p["login_day"]==day: raise GameError("Сегодня бонус уже получен.")
+        if p["login_day"]==day or p.get("v2",{}).get("daily_day")==day: raise GameError("Сегодня бонус уже получен.")
         p["login_streak"]=min(7,p["login_streak"]+1) if p["login_day"]==day-1 else 1
         p["login_day"]=day
         reward=150+50*(p["login_streak"]-1)
