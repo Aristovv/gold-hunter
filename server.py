@@ -361,7 +361,7 @@ def payment_mode(uid):
     return "off"
 
 def purchase_owned(p,item):
-    return not item.get("vip_repeat") and not item.get("energy_units") and not item.get("income_units") and (not item["cash"] or item.get("bundle")) and item["id"] in p.get("donation_owned",[])
+    return not item.get("gift_target") and not item.get("vip_repeat") and not item.get("energy_units") and not item.get("income_units") and (not item["cash"] or item.get("bundle")) and item["id"] in p.get("donation_owned",[])
 
 def collect_debt(p):
     debt=p.get("donation_debt",0)
@@ -371,15 +371,17 @@ def collect_debt(p):
         p["donation_debt"]=debt-amount
 
 def paid_gift_item(db,uid,sku):
-    m=re.fullmatch(r"gift_(5000|20000|50000)_([1-9][0-9]{0,18})",sku)
+    m=re.fullmatch(r"gift_(5000|20000|50000|vip7|vip30|energy3|energy10)_([1-9][0-9]{0,18})",sku)
     if not m:return None
     target="vk:"+m[2]
     if target==uid or banned(db,target):return None
     a,b=sorted((uid,target))
     if not db.execute("SELECT 1 FROM social_friends WHERE a=? AND b=? AND status='accepted'",(a,b)).fetchone():return None
     if not db.execute("SELECT 1 FROM creators WHERE uid=?",(target,)).fetchone():return None
-    amount=int(m[1])
-    return dict(id=sku,name=f"Подарок: {amount} рублей",price={5000:29,20000:89,50000:179}[amount],cash=amount,decor=[],vip=False,gift_target=target)
+    kind=m[1]
+    cash,days,energy,price={"5000":(5000,0,0,29),"20000":(20000,0,0,89),"50000":(50000,0,0,179),"vip7":(0,7,0,49),"vip30":(0,30,0,149),"energy3":(0,0,3,29),"energy10":(0,0,10,79)}[kind]
+    name=f"{cash} рублей" if cash else f"VIP {days} дней" if days else f"Энергия ×{energy}"
+    return dict(id=sku,name="Подарок: "+name,price=price,cash=cash,decor=[],vip=False,gift_target=target,vip_days=days,energy_units=energy)
 
 def public_donation(db,uid,p,now=None):
     rows=db.execute("SELECT sku,price,state,mode,updated FROM donation_orders WHERE receiver=? ORDER BY id DESC LIMIT 10",(uid,))
@@ -433,15 +435,18 @@ def payment_callback(db,fields,now):
                 target=reward["gift_target"]
                 if db.execute("SELECT 1 FROM creators WHERE uid=?",(target,)).fetchone():
                     other=load_player(db,target,now);career_init(other);refresh(other,now)
-                    other["donation_debt"]=other.get("donation_debt",0)+reward["cash"];collect_debt(other);save_player(db,target,other)
+                    other["donation_debt"]=other.get("donation_debt",0)+reward["cash"];collect_debt(other)
+                    other["paid_energy_units"]=other.get("paid_energy_units",0)-reward.get("energy_units",0)
+                    other.get("paid_vip_terms",{}).pop("gift:"+str(receipt["id"]),None)
+                    save_player(db,target,other)
             if reward["cash"] and not reward.get("gift_target"):
                 p["donation_debt"]=p.get("donation_debt",0)+reward["cash"];collect_debt(p)
             if reward.get("income_units"):p["paid_income_units"]=p.get("paid_income_units",0)-reward["income_units"]
-            if reward.get("energy_units"):
+            if reward.get("energy_units") and not reward.get("gift_target"):
                 p["paid_energy_units"]=p.get("paid_energy_units",0)-reward["energy_units"]
             if reward.get("vip_repeat"):
                 p.get("paid_vip_terms",{}).pop("order:"+str(receipt["id"]),None)
-            if not reward.get("vip_repeat") and (not reward["cash"] or reward.get("bundle")) and not reward.get("energy_units") and not reward.get("income_units"):
+            if not reward.get("gift_target") and not reward.get("vip_repeat") and (not reward["cash"] or reward.get("bundle")) and not reward.get("energy_units") and not reward.get("income_units"):
                 p.get("paid_vip_terms",{}).pop(receipt["sku"],None)
                 p["donation_owned"]=[x for x in p.get("donation_owned",[]) if x!=receipt["sku"]]
                 if reward["vip"]:p["vip"]=False
@@ -468,15 +473,17 @@ def payment_callback(db,fields,now):
         if item.get("gift_target"):
             target=item["gift_target"];other=load_player(db,target,now);career_init(other);refresh(other,now)
             other["cash"]+=item["cash"];collect_debt(other)
-            add_notice(other,"social","Платный подарок",p["name"]+f" подарил {item['cash']} рублей.",now)
+            other["paid_energy_units"]=other.get("paid_energy_units",0)+item.get("energy_units",0)
+            if item.get("vip_days"):other.setdefault("paid_vip_terms",{})["gift:"+str(cursor.lastrowid)]=now+86400*item["vip_days"]
+            add_notice(other,"social","Платный подарок",p["name"]+" отправил: "+item["name"],now)
             save_player(db,target,other)
         elif item["cash"]:p["cash"]+=item["cash"];collect_debt(p)
         if item.get("income_units"):p["paid_income_units"]=p.get("paid_income_units",0)+item["income_units"]
-        if item.get("energy_units"):p["paid_energy_units"]=p.get("paid_energy_units",0)+item["energy_units"]
+        if item.get("energy_units") and not item.get("gift_target"):p["paid_energy_units"]=p.get("paid_energy_units",0)+item["energy_units"]
         if item.get("vip_repeat"):
             terms=p.setdefault("paid_vip_terms",{})
             terms["order:"+str(cursor.lastrowid)]=now+86400*item["vip_days"]
-        if not item.get("vip_repeat") and (not item["cash"] or item.get("bundle")) and not item.get("energy_units") and not item.get("income_units"):
+        if not item.get("gift_target") and not item.get("vip_repeat") and (not item["cash"] or item.get("bundle")) and not item.get("energy_units") and not item.get("income_units"):
             if item.get("vip_days"):p.setdefault("paid_vip_terms",{})[sku]=now+86400*item["vip_days"]
             p["donation_owned"].append(sku)
             for key in item["decor"]:
@@ -2247,6 +2254,11 @@ def action(db,uid,p,data,now):
     cmd=data.get("action","state")
     day=int(now//86400)
     if cmd=="state": return ""
+    if cmd=="wishlist_set":
+        sku=data.get("item")
+        if sku not in ("5000","20000","50000","vip7","vip30","energy3","energy10",""):raise GameError("Неверный подарок.")
+        p["gift_wish"]=sku
+        return "Желание сохранено."
     if cmd=="paid_energy_use":
         if p.get("paid_energy_units",0)<=0:raise GameError("Нет оплаченных восстановлений.")
         if p["energy"]>=100:raise GameError("Энергия уже полная.")
