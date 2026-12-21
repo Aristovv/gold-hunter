@@ -362,7 +362,7 @@ class GameTest(unittest.TestCase):
         s.refresh(self.p,self.now+2)
         self.assertTrue(self.p["notices"][0]["read"])
         state=s.public_state(self.db,self.uid,self.p,self.now)
-        self.assertEqual(state["version"],17)
+        self.assertEqual(state["version"],18)
         self.assertEqual(sum(a["earned"] for a in state["plaques"]),2)
 
     def test_v9_view_alerts_and_stable_comments(self):
@@ -1066,6 +1066,79 @@ class PaymentAdminTest(unittest.TestCase):
         self.assertEqual(self.db.execute("SELECT COUNT(*) FROM admin_log").fetchone()[0],2)
         s.admin_action(self.db,self.uid,dict(action="admin_unban",target=uid,reason="Проверено",request_id="44444444-4444-4444-4444-444444444444"),self.now)
         self.assertFalse(s.banned(self.db,uid))
+
+    def reset_command(self,scope="one",target=None,count=1,rid="77777777-7777-7777-7777-777777777777"):
+        if target is None:target=self.uid if scope=="one" else ""
+        return dict(action="admin_reset",scope=scope,target=target,expected_count=count,reason="Проверка сброса",request_id=rid,
+                    confirmation="СБРОСИТЬ ВСЕХ" if scope=="all" else "СБРОСИТЬ "+target)
+
+    def test_full_reset_one_and_paid_entitlements(self):
+        old_cash_order=self.callback()
+        old_vip_order=self.callback(order_id="124",item="vip_forever",item_price="15")
+        p=s.load_player(self.db,self.uid,self.now)
+        p.update(name="Канал",subs=12500,views=200000,likes=1200,gear=4,count=5,energy=18,
+                 posts=[{"id":"old"}],milestones=[100],vk_profile={"id":"100","first_name":"Тест","last_name":"Игрок","photo_200":""})
+        s.save_player(self.db,self.uid,p)
+        other="vk:101";q=s.new_player(other,self.now);q["subs"]=42;s.save_player(self.db,other,q)
+        self.db.execute("INSERT INTO winter_progress(uid,snow,score,owned,equipped) VALUES(?,100,200,7,3)",(self.uid,))
+        self.db.execute("INSERT INTO season_scores VALUES(?,12,'rookie',1,2,20,1)",(self.uid,))
+        self.db.execute("INSERT INTO campaign_claims VALUES(1,?,100,0,0,?)",(self.uid,self.now))
+        before=s.load_player(self.db,self.uid,self.now)
+        req=self.reset_command()
+        for invalid in (dict(req,confirmation="СБРОСИТЬ ВСЕХ"),dict(req,expected_count=2),dict(req,reason=""),dict(req,target="demo:100")):
+            with self.assertRaises(s.GameError):s.admin_action(self.db,self.uid,invalid,self.now)
+        self.assertEqual(s.load_player(self.db,self.uid,self.now),before)
+        result=s.admin_action(self.db,self.uid,req,self.now)
+        self.assertTrue(result["reset_available"])
+        p=s.load_player(self.db,self.uid,self.now)
+        self.assertEqual((p["name"],p["cash"],p["energy"],p["subs"],p["views"],p["likes"],p["count"],p["gear"]),("Мой канал",500,100,0,0,0,0,0))
+        self.assertEqual(p["posts"],[]);self.assertEqual(p["milestones"],[])
+        self.assertFalse(p["vip"]);self.assertEqual(p["donation_owned"],[]);self.assertEqual(p["decor_owned"],[])
+        self.assertEqual(p["vk_profile"],before["vk_profile"])
+        self.assertEqual(s.load_player(self.db,other,self.now)["subs"],42)
+        self.assertEqual(self.db.execute("SELECT COUNT(*) FROM donation_orders").fetchone()[0],2)
+        self.assertEqual(self.db.execute("SELECT COUNT(*) FROM campaign_claims").fetchone()[0],1)
+        self.assertEqual(self.db.execute("SELECT COUNT(*) FROM winter_progress").fetchone()[0],0)
+        self.assertEqual(self.db.execute("SELECT COUNT(*) FROM season_scores").fetchone()[0],0)
+        snap=json.loads(self.db.execute("SELECT snapshot FROM admin_reset_backups").fetchone()[0])
+        self.assertEqual(json.loads(snap["creator"]["data"])["subs"],12500)
+        self.assertEqual(snap["winter_progress"][0]["snow"],100)
+        p["subs"]=12;p["cash"]=700;s.save_player(self.db,self.uid,p)
+        self.assertEqual(s.admin_action(self.db,self.uid,req,self.now)["message"],"Сброс уже выполнен.")
+        self.assertEqual(s.load_player(self.db,self.uid,self.now)["subs"],12)
+        self.assertEqual(self.callback(),old_cash_order)
+        self.assertEqual(self.callback(status="refunded"),old_cash_order)
+        self.assertEqual(s.load_player(self.db,self.uid,self.now)["cash"],700)
+        self.assertIn("response",self.callback(order_id="125",item="vip_forever",item_price="15"))
+        self.assertEqual(self.callback(order_id="124",item="vip_forever",item_price="15",status="refunded"),old_vip_order)
+        self.assertTrue(s.load_player(self.db,self.uid,self.now)["vip"])
+        self.assertEqual(self.db.execute("SELECT COUNT(*) FROM admin_log").fetchone()[0],1)
+
+    def test_full_reset_all_ignores_search_and_page(self):
+        for i in range(101,125):
+            uid="vk:"+str(i);p=s.new_player(uid,self.now);p["subs"]=i;p["cash"]=5000;s.save_player(self.db,uid,p)
+        demo=s.new_player("demo:abc",self.now);demo["subs"]=123;s.save_player(self.db,"demo:abc",demo)
+        self.db.execute("INSERT INTO admin_bans VALUES('vk:124','test',?)",(self.now,))
+        req=self.reset_command("all",count=25)
+        with self.assertRaises(s.GameError):s.admin_action(self.db,self.uid,dict(req,expected_count=24),self.now)
+        self.assertEqual(self.db.execute("SELECT subscribers FROM creators WHERE uid='vk:124'").fetchone()[0],124)
+        result=s.admin_action(self.db,self.uid,dict(req,query="no match",page=3),self.now)
+        self.assertEqual(result["players"],25);self.assertEqual(result["total"],0)
+        self.assertEqual(self.db.execute("SELECT COUNT(*) FROM creators WHERE uid LIKE 'vk:%' AND subscribers=0").fetchone()[0],25)
+        self.assertEqual(self.db.execute("SELECT COUNT(*) FROM admin_reset_backups").fetchone()[0],25)
+        self.assertEqual(s.load_player(self.db,"demo:abc",self.now)["subs"],123)
+        self.assertTrue(s.banned(self.db,"vk:124"))
+
+    def test_full_reset_cancels_battles_and_preserves_opponent_reward(self):
+        other="vk:101";s.save_player(self.db,other,s.new_player(other,self.now))
+        self.db.execute("INSERT INTO battles(id,sender,receiver,created,status,started,ends) VALUES('ongoing',?,?,?,'active',?,?)",(self.uid,other,self.now-100,self.now-100,self.now+100))
+        self.db.execute("INSERT INTO battles(id,sender,receiver,created,status,started,ends) VALUES('finished',?,?,?,'active',?,?)",(self.uid,other,self.now-1000,self.now-1000,self.now-1))
+        s.admin_action(self.db,self.uid,self.reset_command(),self.now)
+        self.assertEqual(self.db.execute("SELECT status FROM battles WHERE id='ongoing'").fetchone()[0],"cancelled")
+        self.assertEqual(s.public_battles(self.db,self.uid,self.now),[])
+        self.assertEqual(s.public_battles(self.db,other,self.now)[0]["id"],"finished")
+        with self.assertRaises(s.GameError):s.battle_action(self.db,self.uid,s.load_player(self.db,self.uid,self.now),dict(action="battle_claim",item="finished"),self.now)
+        self.assertIn("Батл не состоялся",s.battle_action(self.db,other,s.load_player(self.db,other,self.now),dict(action="battle_claim",item="finished"),self.now))
 
 class CampaignTest(unittest.TestCase):
     def setUp(self):
