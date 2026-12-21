@@ -370,6 +370,17 @@ def collect_debt(p):
         p["cash"]-=amount
         p["donation_debt"]=debt-amount
 
+def paid_gift_item(db,uid,sku):
+    m=re.fullmatch(r"gift_(5000|20000|50000)_([1-9][0-9]{0,18})",sku)
+    if not m:return None
+    target="vk:"+m[2]
+    if target==uid or banned(db,target):return None
+    a,b=sorted((uid,target))
+    if not db.execute("SELECT 1 FROM social_friends WHERE a=? AND b=? AND status='accepted'",(a,b)).fetchone():return None
+    if not db.execute("SELECT 1 FROM creators WHERE uid=?",(target,)).fetchone():return None
+    amount=int(m[1])
+    return dict(id=sku,name=f"Подарок: {amount} рублей",price={5000:29,20000:89,50000:179}[amount],cash=amount,decor=[],vip=False,gift_target=target)
+
 def public_donation(db,uid,p,now=None):
     rows=db.execute("SELECT sku,price,state,mode,updated FROM donation_orders WHERE receiver=? ORDER BY id DESC LIMIT 10",(uid,))
     return dict(mode=payment_mode(uid),catalog=[dict(i,owned=purchase_owned(p,i),available=not i.get("season_pass") or winter_active(time.time() if now is None else now)) for i in DONATE_CATALOG],
@@ -394,7 +405,7 @@ def payment_callback(db,fields,now):
     user=fields.get("user_id","");receiver=fields.get("receiver_id",user)
     if not re.fullmatch(r"[1-9][0-9]{0,18}",user) or receiver!=user:return payment_error(11,"Invalid user")
     uid="vk:"+user;sku=fields.get("item","")
-    item=lookup(DONATE_CATALOG,sku)
+    item=lookup(DONATE_CATALOG,sku) or paid_gift_item(db,uid,sku)
     if event=="get_item":
         if payment_mode(uid)!=mode:return payment_error(21,"Payments disabled")
         if not item:return payment_error(20,"Item not found")
@@ -418,7 +429,12 @@ def payment_callback(db,fields,now):
         if mode=="live" and not db.execute("SELECT 1 FROM admin_reset_revoked_orders WHERE order_id=?",(receipt["id"],)).fetchone():
             p=load_player(db,uid,now);career_init(p);refresh(p,now)
             reward=json.loads(receipt["reward"])
-            if reward["cash"]:
+            if reward.get("gift_target"):
+                target=reward["gift_target"]
+                if db.execute("SELECT 1 FROM creators WHERE uid=?",(target,)).fetchone():
+                    other=load_player(db,target,now);career_init(other);refresh(other,now)
+                    other["donation_debt"]=other.get("donation_debt",0)+reward["cash"];collect_debt(other);save_player(db,target,other)
+            if reward["cash"] and not reward.get("gift_target"):
                 p["donation_debt"]=p.get("donation_debt",0)+reward["cash"];collect_debt(p)
             if reward.get("income_units"):p["paid_income_units"]=p.get("paid_income_units",0)-reward["income_units"]
             if reward.get("energy_units"):
@@ -445,11 +461,16 @@ def payment_callback(db,fields,now):
     if not db.execute("SELECT 1 FROM creators WHERE uid=?",(uid,)).fetchone() or banned(db,uid):return payment_error(22,"User unavailable")
     p=load_player(db,uid,now);career_init(p);refresh(p,now)
     if purchase_owned(p,item):return payment_error(21,"Already owned")
-    reward=dict(cash=item["cash"],decor=item["decor"],vip=item["vip"],bundle=bool(item.get("bundle")),vip_days=item.get("vip_days",0),energy_units=item.get("energy_units",0),income_units=item.get("income_units",0),vip_repeat=bool(item.get("vip_repeat")))
+    reward=dict(cash=item["cash"],decor=item["decor"],vip=item["vip"],bundle=bool(item.get("bundle")),vip_days=item.get("vip_days",0),energy_units=item.get("energy_units",0),income_units=item.get("income_units",0),vip_repeat=bool(item.get("vip_repeat")),gift_target=item.get("gift_target"))
     cursor=db.execute("INSERT INTO donation_orders(mode,order_id,receiver,sku,price,state,created,updated,reward) VALUES(?,?,?,?,?,'paid',?,?,?)",
                       (mode,order,uid,sku,item["price"],int(now),int(now),json.dumps(reward)))
     if mode=="live":
-        if item["cash"]:p["cash"]+=item["cash"];collect_debt(p)
+        if item.get("gift_target"):
+            target=item["gift_target"];other=load_player(db,target,now);career_init(other);refresh(other,now)
+            other["cash"]+=item["cash"];collect_debt(other)
+            add_notice(other,"social","Платный подарок",p["name"]+f" подарил {item['cash']} рублей.",now)
+            save_player(db,target,other)
+        elif item["cash"]:p["cash"]+=item["cash"];collect_debt(p)
         if item.get("income_units"):p["paid_income_units"]=p.get("paid_income_units",0)+item["income_units"]
         if item.get("energy_units"):p["paid_energy_units"]=p.get("paid_energy_units",0)+item["energy_units"]
         if item.get("vip_repeat"):
