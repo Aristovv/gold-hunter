@@ -585,7 +585,7 @@ header{gap:8px;margin-bottom:16px;min-height:44px}
 .donate-shop .donate-friends .button-row{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;margin:10px 0}
 .donate-shop .donate-friends .button-row button{white-space:normal;font-size:12px;min-height:42px}
 .donate-shop .donate-section h3{font-size:19px}
-</style>
+.donate-nav{display:flex;overflow-x:auto;flex-wrap:nowrap;gap:6px;scrollbar-width:none;padding:6px;top:0}.donate-nav .donate-tab{flex:0 0 auto;min-width:76px;min-height:38px;padding:6px 9px}.donate-saving{display:inline-block;color:#a8e8d7;font-size:11px;font-weight:800;margin-bottom:6px}.donate-shop .vip-days-7{background:linear-gradient(120deg,#30416a,#252a48)}.donate-shop .vip-days-30{background:linear-gradient(120deg,#55366d,#292b50)}.donate-friends select{width:100%;margin:8px 0 12px;padding:10px;border-radius:10px}.donate-shop{scroll-margin-top:8px}</style>
 
 <style id="compact-ui-v1">
 #main.compact-ui .card {
@@ -1294,8 +1294,10 @@ function donateButton(i,enabled){
  return '<button class="donate-buy-btn'+(i.owned?' owned':'')+'" data-action="donate_buy" data-item="'+esc(i.id)+'" '+(!enabled||i.available===false||i.owned||donateBusy?'disabled':'')+'>'+(i.owned?'Куплено':voteLabel(i.price))+'</button>';
 }
 function donateCashCard(i,enabled){
+ const base=(data.donation?.catalog||[]).filter(x=>x.cash>0&&!x.bundle).sort((a,b)=>a.cash-b.cash)[0];
+ const saving=base?Math.max(0,Math.floor(100*(1-i.price*base.cash/(i.cash*base.price)))):0;
  const bonus=Number.isSafeInteger(i.bonus_cash)&&i.bonus_cash>0&&i.bonus_cash<i.cash?i.bonus_cash:0;
- return '<article class="card donate-cash-card'+(bonus?' has-bonus':'')+'"><div class="donate-cash-visual" aria-hidden="true"><div class="donate-bill"></div><div class="donate-bill"></div><div class="donate-bill"></div></div><h4>'+money(i.cash)+'</h4><span class="donate-cash-desc">'+(bonus?number(i.cash-bonus)+' ₽ + бонус<span class="donate-bonus">+'+money(bonus)+'</span>':'Игровые рубли')+'</span>'+donateButton(i,enabled)+'</article>';
+ return '<article class="card donate-cash-card'+(bonus?' has-bonus':'')+'">'+(saving>0?'<span class="donate-saving">−'+saving+'% за рубль</span>':'')+'<div class="donate-cash-visual" aria-hidden="true"><div class="donate-bill"></div><div class="donate-bill"></div><div class="donate-bill"></div></div><h4>'+money(i.cash)+'</h4><span class="donate-cash-desc">'+(bonus?number(i.cash-bonus)+' ₽ + бонус<span class="donate-bonus">+'+money(bonus)+'</span>':'Игровые рубли')+'</span>'+donateButton(i,enabled)+'</article>';
 }
 function donateCollection(i,enabled){
  const items=(i.decor||[]).map(id=>(data.decor_items||[]).find(x=>x.id===id)).filter(Boolean);
@@ -1381,14 +1383,14 @@ function showPass(refresh=false,force=false){
  $('modal-body').innerHTML='<div class="split"><h2 id="modal-title">Зимний пропуск</h2><button class="close" data-action="close" aria-label="Закрыть">✕</button></div><div class="pass-hero"><span class="winter-kicker">ЗИМНИЙ ХАЙП 2027</span><h3>Уровень '+x.level+' / '+x.max_level+'</h3><p>Зарабатывай XP за снежинки: ролики, подарки и задания. '+number(x.step)+' XP = уровень.</p>'+bar(x.xp/(x.step*x.max_level)*100)+'<div class="split tiny"><b>'+number(x.xp)+' / '+number(x.step*x.max_level)+' XP</b><span>'+next+'</span></div><p>Опыт до '+end+'. Награды до '+claimEnd+' (МСК).</p></div><div class="pass-premium-offer"><div class="grow"><h3>Premium-дорожка</h3><div class="tiny">Разовая покупка на этот сезон. Открывает премиальные награды уже пройденных уровней. Полученные предметы остаются.</div></div>'+premium+'</div><button class="primary pass-claim" data-action="pass_claim" '+(!x.available||!x.claim_open?'disabled':'')+'>'+(x.available?'Забрать награды · '+number(x.available):'Нет доступных наград')+'</button><div class="pass-track pass-track-header"><span>LVL</span><span>Бесплатно</span><span>Premium</span></div>'+rows;
  $('modal-body').scrollTop=scroll;if(!refresh)$('modal').querySelector('.close').focus();
 }
-let donationTab='all';
+let donationTab='all',giftRecipient='';
 document.addEventListener('click',e=>{const el=e.target.closest('[data-action="paid_energy_use"]');if(!el)return;e.preventDefault();e.stopImmediatePropagation();if(!el.disabled)api('paid_energy_use');},true);
-document.addEventListener('click',e=>{const el=e.target.closest('[data-action="donation_tab"]');if(!el)return;e.preventDefault();e.stopImmediatePropagation();donationTab=el.dataset.item;render();},true);
+document.addEventListener('click',e=>{const el=e.target.closest('[data-action="donation_tab"]');if(!el)return;e.preventDefault();e.stopImmediatePropagation();donationTab=el.dataset.item;render();requestAnimationFrame(()=>document.querySelector('.donate-shop')?.scrollIntoView({block:'start'}));},true);
 function donationPanel(){
  const d=data.donation;if(!d)return headerTitle('Донат','Магазин пока недоступен.');
- const tabs=[['all','Всё'],['bundles','Наборы'],['cash','Валюта'],['vip','VIP'],['energy','Энергия'],['income','Ускорители'],['gifts','Подарки'],['style','Оформление'],['season','Сезон']];
+ const tabs=[['all','Всё'],['bundles','Наборы'],['cash','Валюта'],['vip','VIP'],['energy','Энергия'],['income','Ускорители'],['gifts','Подарки'],['style','Оформление'],['season','Сезон'],['history','История']];
  const show=k=>donationTab==='all'||donationTab===k;
- const icons={all:'▦',bundles:'🎁',cash:'💳',vip:'💎',energy:'⚡',income:'📈',gifts:'💌',style:'🎨',season:'❄️'};
+ const icons={all:'▦',bundles:'🎁',cash:'💳',vip:'💎',energy:'⚡',income:'📈',gifts:'💌',style:'🎨',season:'❄️',history:'🧾'};
  const nav='<div class="donate-nav">'+tabs.map(([k,label])=>'<button class="donate-tab '+(donationTab===k?'selected':'')+'" aria-pressed="'+(donationTab===k)+'" data-action="donation_tab" data-item="'+k+'"><span>'+icons[k]+'</span>'+label+'</button>').join('')+'</div>';
  const enabled=d.mode==='live'||d.mode==='test';
  const vip=d.catalog.find(i=>i.vip);
@@ -1404,7 +1406,7 @@ function donationPanel(){
  const vipCard=vip?'<article class="card donate-vip-card"><div class="donate-vip-top"><div><span class="donate-vip-label">VIP</span><h3>'+esc(vip.name)+'</h3><p>'+esc(vip.desc)+'</p></div><div class="donate-vip-art"><div class="donate-vip-orbit"></div><div class="donate-vip-orbit"></div>'+donateIcon(vip)+'</div></div><div class="donate-vip-bottom"><small>Разовая покупка<br>Без ежемесячной оплаты</small>'+donateButton(vip,enabled)+'</div></article>':'';
  return '<section class="donate-shop"><div class="donate-header"><span class="donate-kicker">BLOGGER STORE</span><h2>Магазин блогера</h2><p>Прокачай студию. Создай свой стиль.</p></div>'+
  '<div class="donate-status '+(d.mode==='live'?'live':d.mode==='test'?'test':'off')+'"><span class="donate-status-dot" aria-hidden="true"></span>'+(d.mode==='test'?'Тестовый режим · игровой баланс не изменяется':enabled?'Оплата голосами ВКонтакте':'Оплата пока выключена')+'</div>'+
- (d.debt?'<div class="card"><strong>Остаток возврата: '+money(d.debt)+'</strong><p class="tiny">Погашается из следующих начислений игровых рублей.</p></div>':'')+nav+(show('vip')?vipCard+vipTerms.map(i=>'<article class="card donate-item donate-vip-term"><div class="donate-icon">👑</div><div class="grow"><h3>'+esc(i.name)+'</h3><div class="subtext">'+esc(i.desc)+'</div></div>'+donateButton(i,enabled)+'</article>').join(''):'')+(show('season')?passEntry(true):'')+
+ (d.debt?'<div class="card"><strong>Остаток возврата: '+money(d.debt)+'</strong><p class="tiny">Погашается из следующих начислений игровых рублей.</p></div>':'')+nav+(show('vip')?vipCard+vipTerms.map(i=>'<article class="card donate-item donate-vip-term vip-days-'+i.vip_days+'"><div class="donate-icon">👑</div><div class="grow"><h3>'+esc(i.name)+'</h3><div class="subtext">'+esc(i.desc)+'</div></div>'+donateButton(i,enabled)+'</article>').join(''):'')+(show('season')?passEntry(true):'')+
  (show('bundles')&&bundles.length?section('Эксклюзивные наборы','Разовая покупка')+bundles.map((i,n)=>'<article class="card donate-item donate-bundle bundle-'+n+'"><div class="donate-icon">'+(['🚀','🌟','💎'][n]||'🎁')+'</div><div class="grow"><h3>'+esc(i.name)+'</h3><div class="subtext">'+esc(i.desc)+'</div></div>'+donateButton(i,enabled)+'</article>').join(''):'')+
  (show('cash')&&cash.length?section('Игровые рубли','На баланс канала')+'<div class="donate-cash-grid">'+cash.map(i=>donateCashCard(i,enabled)).join('')+'</div>':'')+
  (show('energy')?section('Запас энергии')+'<div class="card"><h3>⚡ Восстановления: '+Math.max(0,data.player.paid_energy_units||0)+'</h3><button class="primary" data-action="paid_energy_use" '+(data.player.energy>=100||!(data.player.paid_energy_units>0)?'disabled':'')+'>Восстановить энергию</button></div>'+energy.map(i=>'<article class="card donate-item"><div class="donate-icon">⚡</div><div class="grow"><h3>'+esc(i.name)+'</h3><div class="subtext">'+esc(i.desc)+'</div></div>'+donateButton(i,enabled)+'</article>').join(''):'')+
@@ -1415,16 +1417,18 @@ function donationPanel(){
  (show('style')&&(collections.length||rest.length)?section('Оформление студии')+collections.map(i=>donateCollection(i,enabled)).join('')+
  rest.map(i=>'<article class="card donate-item"><div class="donate-icon">'+donateIcon(i)+'</div><div class="grow"><h3>'+esc(i.name)+'</h3><div class="subtext">'+esc(i.desc)+'</div></div>'+donateButton(i,enabled)+'</article>').join(''):'')+
  '<p class="tiny donate-foot">Косметика и VIP не увеличивают охваты. Игровые рубли нельзя обменять на реальные деньги.</p>'+
- (d.orders?.length?'<div class="card donate-history"><h3>История покупок</h3>'+d.orders.map(o=>'<div class="split admin-line"><span>'+esc(d.catalog.find(i=>i.id===o.sku)?.name||o.sku)+'<small class="subtext">'+(o.mode==='test'?'Тест · ':'')+(o.state==='refunded'?'Возврат':'Подтверждено')+'</small></span><b>'+voteLabel(o.price)+'</b></div>').join('')+'</div>':'')+
+ (donationTab==='history'?(d.orders?.length?'<div class="card donate-history"><h3>История покупок</h3>'+d.orders.map(o=>'<div class="split admin-line"><span>'+esc(d.catalog.find(i=>i.id===o.sku)?.name||o.sku)+'<small class="subtext">'+(o.mode==='test'?'Тест · ':'')+(o.state==='refunded'?'Возврат':'Подтверждено')+'</small></span><b>'+voteLabel(o.price)+'</b></div>').join('')+'</div>':'<div class="card">Покупок пока нет.</div>'):'')+
  (data.support?'<button class="link-btn support-purchase-link" data-action="support_open" data-item="payment">Вопрос по покупке?</button>':'')+legalEntry()+'</section>';
 }
 document.addEventListener('click',e=>{const el=e.target.closest('[data-action="wishlist_save"]');if(!el)return;e.preventDefault();e.stopImmediatePropagation();api('wishlist_set',{item:document.getElementById('gift-wish').value});},true);
+document.addEventListener('change',e=>{if(e.target.id==='gift-recipient'){giftRecipient=e.target.value;render();}});
 function paidGiftPanel(enabled){
  const friends=(data.social?.rows||[]).filter(f=>f.status==='accepted'&&/^vk:[1-9][0-9]{0,18}$/.test(f.id));
  const products=[['5000','5 000 ₽',29],['20000','20 000 ₽',89],['50000','50 000 ₽',179],['vip7','VIP 7 дней',49],['vip30','VIP 30 дней',149],['energy3','Энергия ×3',29],['energy10','Энергия ×10',79]];
  const wish='<div class="card"><h3>Моё желание</h3><select id="gift-wish"><option value="">Нет желания</option>'+products.map(([id,label])=>'<option value="'+id+'" '+(data.player.gift_wish===id?'selected':'')+'>'+label+'</option>').join('')+'</select><button class="secondary" data-action="wishlist_save">Сохранить</button></div>';
  if(!friends.length)return wish+'<div class="card">Добавь друзей, чтобы отправлять подарки.</div>';
- return wish+'<div class="card donate-friends">'+friends.map(f=>'<div class="admin-line"><strong>'+esc(f.name)+'</strong><div class="button-row">'+products.map(([amount,label,price])=>'<button class="secondary" data-action="paid_gift_buy" data-item="gift_'+amount+'_'+f.id.slice(3)+'" '+(!enabled||donateBusy?'disabled':'')+'>'+label+' · '+price+' голосов</button>').join('')+'</div></div>').join('')+'</div>';
+ const f=friends.find(x=>x.id===giftRecipient);
+ return wish+'<div class="card donate-friends"><h3>Получатель</h3><select id="gift-recipient"><option value="">Выбери друга</option>'+friends.map(x=>'<option value="'+esc(x.id)+'" '+(x.id===giftRecipient?'selected':'')+'>'+esc(x.name)+'</option>').join('')+'</select>'+(f?'<h3>Выбери подарок</h3><div class="button-row">'+products.map(([amount,label,price])=>'<button class="secondary" data-action="paid_gift_buy" data-item="gift_'+amount+'_'+f.id.slice(3)+'" '+(!enabled||donateBusy?'disabled':'')+'>'+label+' · '+price+' голосов</button>').join('')+'</div>':'<p class="tiny">Сначала выбери получателя.</p>')+'</div>';
 }
 document.addEventListener('click',e=>{const el=e.target.closest('[data-action="paid_gift_buy"]');if(!el)return;e.preventDefault();e.stopImmediatePropagation();if(!el.disabled)buyDonation(el.dataset.item);},true);
 async function buyDonation(sku){
