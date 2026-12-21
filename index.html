@@ -1802,7 +1802,7 @@ async function prepareReferral(){
    new Promise(resolve=>setTimeout(resolve,1500))
   ]);
   if(!incomingReferral())await new Promise(resolve=>setTimeout(resolve,300));
- }finally{bridge.unsubscribe?.(listener)}
+ }finally{/* Keep the launch-config listener for delayed VK events. */}
 }
 async function copyReferral(){
  const link=referralLink();
