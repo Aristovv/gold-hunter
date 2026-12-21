@@ -252,7 +252,7 @@ DONATE_CATALOG=[
     dict(id="cash_150000",name="150 000 ₽",desc="150 000 ₽ на баланс канала.",price=449,decor=[],vip=False,cash=150000,color="#65d3ce"),
     dict(id="cash_500000",name="500 000 ₽",desc="500 000 ₽ на баланс канала.",price=1299,decor=[],vip=False,cash=500000,color="#65d3ce"),
     dict(id="cash_1000000",name="1 000 000 ₽",desc="1 000 000 ₽ на баланс канала.",price=2299,decor=[],vip=False,cash=1000000,color="#65d3ce"),
-    dict(id="vip_forever",name="VIP навсегда",desc="Значок VIP в профиле и рейтинге, эксклюзивная толстовка.",price=99,decor=["vip_hood"],vip=True,cash=0,color="#9b78e9"),
+    dict(id="vip_forever",name="VIP навсегда",desc="Значок VIP в профиле и рейтинге, эксклюзивная толстовка.",price=499,decor=["vip_hood"],vip=True,cash=0,color="#9b78e9"),
     dict(id="neon_studio",name="Неоновая студия",desc="Эксклюзивное кресло и постер — только оформление.",price=39,decor=["vip_chair","vip_wall"],vip=False,cash=0,color="#56c4cb"),
     dict(id="ice_studio",name="Северное сияние",desc="Мятная подсветка и холодный неоновый постер.",price=29,decor=["vip_light","vip_aurora"],vip=False,cash=0,color="#84e0bc"),
     dict(id="cash_5000",name="5 000 ₽",desc="5 000 игровых рублей на баланс.",price=29,decor=[],vip=False,cash=5000,color="#60c5a5"),
