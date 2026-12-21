@@ -1692,7 +1692,7 @@ function rankCard(r,weekly=false){
  const invite=!weekly&&!r.mine;
  const battle=invite&&!(data.battles||[]).some(b=>b.status==='active'||b.status==='pending')&&Math.max(r.subs,p().subs)<=3*Math.max(100,Math.min(r.subs,p().subs));
  const actions=invite?'<div class="rank-actions"><button class="secondary" aria-label="Пригласить на коллаборацию" data-action="invite" data-item="'+esc(r.id)+'">🤝 Коллаборация</button>'+(battle?'<button class="secondary" aria-label="Вызвать на батл" data-action="battle_invite" data-item="'+esc(r.id)+'">⚔ 24 часа</button><button class="secondary" data-action="battle_invite" data-quick="1" data-item="'+esc(r.id)+'">⚡ 30 минут</button>':'')+'</div>':'';
- return '<div class="card rowcard rank-row '+(r.mine?'mine':'')+'"><div class="rank-num">'+(r.place<=3?placeMark(r.place):number(r.place))+'</div>'+link+'<div class="rank-followers">'+compact(weekly?r.views:r.subs)+'<small>'+(rankMode==='season'?'очков':weekly?'просмотров':'подписчиков')+'</small></div>'+actions+(data.support?.enabled&&match&&!r.mine?'<button class="rank-report" data-action="support_report" data-item="'+esc(r.id)+'">Пожаловаться</button>':'')+'</div>';
+ return '<div class="card rowcard rank-row '+(r.mine?'mine':'')+'"><div class="rank-num">'+(r.place<=3?placeMark(r.place):number(r.place))+'</div>'+link+'<div class="rank-followers">'+compact(weekly?r.views:r.subs)+'<small>'+(rankMode==='season'?'очков':weekly?'просмотров':'подписчиков')+'</small></div>' +actions+(!weekly&&!r.mine&&!(data.social?.rows||[]).some(f=>f.id===r.id)?'<button class="secondary" data-action="friend_request" data-item="'+esc(r.id)+'">＋ В друзья</button>':'')+(data.support?.enabled&&match&&!r.mine?'<button class="rank-report" data-action="support_report" data-item="'+esc(r.id)+'">Пожаловаться</button>':'')+'</div>';
 
 }
 document.addEventListener('error',e=>{if(e.target.classList?.contains('rank-photo')){failedRankPhotos.add(e.target.getAttribute('src'));e.target.hidden=true}},true);
@@ -1745,7 +1745,14 @@ function referralRanking(){
  </div>
  </div>`).join(''):'<div class="card">Пока рейтинг пуст. Пригласи друга и стань первым!</div>'}`;
 }
+function socialFriends(){
+ const social=data.social||{rows:[],left:0};
+ const rows=social.rows||[];
+ const btn=(action,id,label)=>'<button class="secondary" data-action="'+action+'" data-item="'+esc(id)+'">'+label+'</button>';
+ return '<div class="card"><h3>👥 Друзья и заявки</h3><p class="tiny">Поддержи друга: до 10 энергии бесплатно, 3 подарка в сутки. Осталось: '+number(social.left)+'</p>'+ (rows.length?rows.map(f=>'<div style="padding:12px 0;border-top:1px solid var(--line)"><b>'+esc(f.name)+'</b><p class="tiny">'+number(f.subs)+' подписчиков · '+(f.status==='accepted'?'Друг':f.incoming?'Входящая заявка':'Ожидает ответа')+'</p><div class="button-row">'+(f.status==='accepted'?(!f.gifted&&social.left>0?btn('friend_gift',f.id,'⚡ Подарить энергию'):''):f.incoming?btn('friend_accept',f.id,'Принять'):'')+btn('friend_remove',f.id,f.status==='accepted'?'Удалить':f.incoming?'Отклонить':'Отменить')+'</div></div>').join(''):'<p class="tiny">Найди блогера в рейтинге и отправь заявку.</p>')+'</div>';
+}
 function ranking(){
+ if(rankMode==='friends')return headerTitle('Друзья','Твоя команда блогеров.')+'<button class="secondary" data-rank-mode="subs">← Все блогеры</button>'+socialFriends();
  if(rankMode==='referrals')return referralRanking();
  if(rankMode==='season'&&data.season)return seasonPage();
  const weekly=rankMode==='week';
@@ -1755,7 +1762,7 @@ function ranking(){
  const controls='<div class="rank-switch" aria-label="Рейтинг"><button data-rank-mode="subs" class="'+(!weekly?'active':'')+'" aria-pressed="'+(!weekly)+'">Подписчики</button><button data-rank-mode="referrals">Приглашения</button><button data-rank-mode="week" class="'+(weekly?'active':'')+'" aria-pressed="'+weekly+'">Просмотры недели</button>'+(data.season?'<button data-rank-mode="season">Сезон</button>':'')+'</div>';
  const rows=weekly?(data.weekly||[]):data.ranking;
  const list=rows.map(r=>rankCard(r,weekly)).join('');
- return headerTitle('Сообщество','Соревнуйся и сотрудничай с реальными блогерами.')+(!weekly?invites+battles:'')+controls+(weekly?tournamentPanel():'')+period+podium(rows,weekly)+(rows.length?titleRow('Все участники'):'')+(weekly?'<p class="subtext">Рейтинг участников твоей лиги. Учитываются новые ролики, включая продвижение и офлайн-охват до конца недели. Сброс в понедельник 00:00 UTC.</p>':'')+list+(!list?'<div class="card empty">Рейтинг лиги пока пуст. Опубликуй первый ролик этой недели.</div>':'')+(weekly?tournamentResults():'')+(!weekly?titleRow('Батлы и коллаборации') +boostStrip()+(!battles?'<div class="card"><h3>⚔ Вызови соперника</h3><p class="subtext">Батлы с первого уровня против каналов похожего размера. Первый ролик каждого участника, 30 минут или 24 часа. Приз зависит от размера меньшего канала и фиксируется при вызове. Оба должны опубликовать видео.</p></div>':''):'')+'<p class="subtext">Рейтинг обновляется при активности игроков.</p>';
+ return headerTitle('Сообщество','Соревнуйся и сотрудничай с реальными блогерами.')+(!weekly?'<div class="card"><button class="secondary" data-rank-mode="friends">👥 Друзья и заявки · '+number((data.social?.rows||[]).filter(f=>f.status==='pending'&&f.incoming).length)+' новых</button></div>'+invites+battles:'')+controls+(weekly?tournamentPanel():'')+period+podium(rows,weekly)+(rows.length?titleRow('Все участники'):'')+(weekly?'<p class="subtext">Рейтинг участников твоей лиги. Учитываются новые ролики, включая продвижение и офлайн-охват до конца недели. Сброс в понедельник 00:00 UTC.</p>':'')+list+(!list?'<div class="card empty">Рейтинг лиги пока пуст. Опубликуй первый ролик этой недели.</div>':'')+(weekly?tournamentResults():'')+(!weekly?titleRow('Батлы и коллаборации') +boostStrip()+(!battles?'<div class="card"><h3>⚔ Вызови соперника</h3><p class="subtext">Батлы с первого уровня против каналов похожего размера. Первый ролик каждого участника, 30 минут или 24 часа. Приз зависит от размера меньшего канала и фиксируется при вызове. Оба должны опубликовать видео.</p></div>':''):'')+'<p class="subtext">Рейтинг обновляется при активности игроков.</p>';
 }
 
 
