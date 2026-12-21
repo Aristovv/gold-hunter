@@ -1269,21 +1269,31 @@ def referral_register(db, uid, data, now):
     if not re.fullmatch(r"vk:[1-9][0-9]{0,18}", uid):
         return
     ref = data.get("referral")
-    if not isinstance(ref, str):
-        return
-    if not re.fullmatch(r"[1-9][0-9]{0,18}", ref):
+    if not isinstance(ref, str) or not re.fullmatch(r"[1-9][0-9]{0,18}", ref):
         return
     inviter = "vk:" + ref
+    def audit(reason):
+        print("[REFERRAL]", uid, inviter, reason, flush=True)
     if inviter == uid:
-        return
-    if db.execute("SELECT 1 FROM creators WHERE uid=?", (uid,)).fetchone():
+        audit("self"); return
+    if db.execute("SELECT 1 FROM referral_links WHERE invited=?", (uid,)).fetchone():
         return
     if not db.execute("SELECT 1 FROM creators WHERE uid=?", (inviter,)).fetchone():
-        return
-    db.execute(
+        audit("inviter_missing"); return
+    if banned(db, uid) or banned(db, inviter):
+        audit("banned"); return
+    row = db.execute("SELECT data FROM creators WHERE uid=?", (uid,)).fetchone()
+    if row:
+        p = json.loads(row[0])
+        age = now - float(p.get("joined", 0))
+        if not (0 <= age <= 600) or p.get("count", 0) or p.get("subs", 0):
+            audit("existing_account"); return
+    cur = db.execute(
         "INSERT OR IGNORE INTO referral_links VALUES(?,?,?)",
         (uid, inviter, int(now))
     )
+    if cur.rowcount:
+        audit("accepted_pending_commit")
 
 def referral_pay(db, uid, player, key, amount, now):
     cur = db.execute(
