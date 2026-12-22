@@ -37,7 +37,22 @@ class WeekendEvents(unittest.TestCase):
         self.assertEqual(len(s.weekend_events_public(self.start-1)["events"]),2)
         self.assertEqual(s.weekend_events_public(self.start)["active"],"black_friday")
         self.assertEqual(s.weekend_events_public(s.JUDGMENT_START)["active"],"judgment")
-        self.assertEqual(s.weekend_events_public(s.JUDGMENT_END)["events"],[])
+        self.assertEqual(s.weekend_events_public(s.JUDGMENT_END)["active"],None)
+        for i in range(1,105):
+            friday=s.BLACK_FRIDAY_START+i*s.WEEKEND_WEEK
+            sunday=s.JUDGMENT_START+i*s.WEEKEND_WEEK
+            self.assertFalse(s.black_friday(friday-1))
+            self.assertTrue(s.black_friday(friday))
+            self.assertFalse(s.black_friday(friday+s.WEEKEND_DAY))
+            self.assertTrue(s.judgment_day(sunday))
+            self.assertFalse(s.judgment_day(sunday+s.WEEKEND_DAY))
+            w=s.weekend_events_public(friday)
+            self.assertEqual(w["active"],"black_friday")
+            self.assertEqual(w["events"][0]["start"],friday)
+            self.assertEqual(w["events"][1]["start"],sunday)
+            w=s.weekend_events_public(friday+s.WEEKEND_DAY)
+            self.assertEqual(w["events"][0]["start"],friday+s.WEEKEND_WEEK)
+            self.assertEqual(w["events"][1]["start"],sunday)
 
     def test_calendar_and_energy(self):
         self.assertFalse(s.black_friday(self.start-1))
@@ -52,6 +67,13 @@ class WeekendEvents(unittest.TestCase):
         p=self.p;p["energy"]=0;p["energy_at"]=start
         s.refresh(p,start+60)
         self.assertEqual(p["energy"],2)
+    def test_energy_over_many_weeks(self):
+        for start in (s.JUDGMENT_START-300,s.JUDGMENT_START,s.JUDGMENT_END-30,s.JUDGMENT_END+100):
+            for units in (1,60,120,100000,s.WEEKEND_WEEK*5+99):
+                end=s.weekend_energy_advance(start,units)
+                self.assertAlmostEqual(s.weekend_energy_elapsed(start,end),units)
+        self.assertEqual(s.weekend_energy_elapsed(s.JUDGMENT_START,s.JUDGMENT_START+5*s.WEEKEND_WEEK),5*(s.WEEKEND_WEEK+s.WEEKEND_DAY))
+
     def test_referral_bonus_only_once(self):
         friend=s.new_player("vk:102",self.start)
         s.referral_register(self.db,"vk:102",{"referral":"101"},self.start)
@@ -63,6 +85,12 @@ class WeekendEvents(unittest.TestCase):
         s.referral_register(self.db,"vk:103",{"referral":"101"},s.BLACK_FRIDAY_END)
         s.referral_update(self.db,"vk:103",friend,s.BLACK_FRIDAY_END)
         self.assertEqual(s.load_player(self.db,self.uid,self.start)["subs"],2)
+        next_friday=self.start+s.WEEKEND_WEEK
+        s.referral_update(self.db,"vk:102",friend,next_friday)
+        self.assertEqual(s.load_player(self.db,self.uid,next_friday)["subs"],2)
+        s.referral_register(self.db,"vk:104",{"referral":"101"},next_friday)
+        s.referral_update(self.db,"vk:104",friend,next_friday)
+        self.assertEqual(s.load_player(self.db,self.uid,next_friday)["subs"],4)
     def callback(self,now,notification_type,**extra):
         f={"app_id":s.APP_ID,"user_id":"101","receiver_id":"101","item":"frame_fire","notification_type":notification_type,**extra}
         f["sig"]=hashlib.md5(("".join(k+"="+v for k,v in sorted(f.items()))+s.PAYMENT_SECRET).encode()).hexdigest()
@@ -79,6 +107,12 @@ class WeekendEvents(unittest.TestCase):
         self.assertIn("frame_fire",s.load_player(self.db,self.uid,self.start)["donation_owned"])
         self.assertIn("response",self.callback(s.BLACK_FRIDAY_END+30,"order_status_change",order_id="1",status="refunded",item_price=str(price)))
         self.assertNotIn("frame_fire",s.load_player(self.db,self.uid,self.start)["donation_owned"])
+    def test_week_two_payment(self):
+        friday=self.start+s.WEEKEND_WEEK
+        price=s.weekend_price(s.lookup(s.DONATE_CATALOG,"frame_fire"),friday)
+        self.assertEqual(self.callback(friday,"get_item")["response"]["price"],price)
+        self.assertIn("response",self.callback(friday+s.WEEKEND_DAY+1,"order_status_change",order_id="2",status="chargeable",item_price=str(price)))
+
     def test_score_bonus_is_separate_and_persists(self):
         now=s.JUDGMENT_START
         before={"views":0,"subs":0,"count":0}

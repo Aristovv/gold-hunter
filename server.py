@@ -383,21 +383,37 @@ def paid_gift_item(db,uid,sku):
     name=f"{cash} рублей" if cash else f"VIP {days} дней" if days else f"Энергия ×{energy}"
     return dict(id=sku,name="Подарок: "+name,price=price,cash=cash,decor=[],vip=False,gift_target=target,vip_days=days,energy_units=energy)
 
-# Weekend events: one-time calendar windows in UTC+3 (Moscow).
+# Weekly weekend events, from the first scheduled dates in UTC+3 (Moscow).
 BLACK_FRIDAY_START, BLACK_FRIDAY_END, JUDGMENT_START, JUDGMENT_END = (1798146000, 1798232400, 1798318800, 1798405200)
+WEEKEND_DAY=86400
+WEEKEND_WEEK=7*WEEKEND_DAY
+
+def weekend_active(now,first):
+    return now>=first and (now-first)%WEEKEND_WEEK<WEEKEND_DAY
+
+def weekend_window(now,first):
+    """Current window, if active; otherwise the next occurrence."""
+    if now<first:return first,first+WEEKEND_DAY
+    start=first+int((now-first)//WEEKEND_WEEK)*WEEKEND_WEEK
+    if now>=start+WEEKEND_DAY:start+=WEEKEND_WEEK
+    return start,start+WEEKEND_DAY
+
 def black_friday(now):
-    return BLACK_FRIDAY_START <= now < BLACK_FRIDAY_END
+    return weekend_active(now,BLACK_FRIDAY_START)
 
 def judgment_day(now):
-    return JUDGMENT_START <= now < JUDGMENT_END
+    return weekend_active(now,JUDGMENT_START)
 
 def weekend_events_init(db):
     db.execute("CREATE TABLE IF NOT EXISTS weekend_referral_bonus(invited TEXT PRIMARY KEY, inviter TEXT NOT NULL, created INTEGER NOT NULL)")
     db.execute("CREATE TABLE IF NOT EXISTS weekend_sale_quotes(mode TEXT NOT NULL,uid TEXT NOT NULL,sku TEXT NOT NULL,price INTEGER NOT NULL,quoted INTEGER NOT NULL,PRIMARY KEY(mode,uid,sku,price))")
 
 def weekend_events_public(now):
-    events=[dict(id="black_friday",start=BLACK_FRIDAY_START,end=BLACK_FRIDAY_END),dict(id="judgment",start=JUDGMENT_START,end=JUDGMENT_END)]
-    return dict(active=next((x["id"] for x in events if x["start"]<=now<x["end"]),None),events=events if now<JUDGMENT_END else [])
+    events=[]
+    for event_id,first in (("black_friday",BLACK_FRIDAY_START),("judgment",JUDGMENT_START)):
+        start,end=weekend_window(now,first)
+        events.append(dict(id=event_id,start=start,end=end))
+    return dict(active=next((x["id"] for x in events if x["start"]<=now<x["end"]),None),events=events)
 
 def weekend_discount(item):
     return 50 if item.get("price") else 0
@@ -410,17 +426,28 @@ def weekend_price(item,now):
 def weekend_product(item,now):
     return dict(item,price=weekend_price(item,now),original_price=item["price"],discount=weekend_discount(item) if black_friday(now) else 0)
 
+def judgment_bonus_elapsed(t):
+    """Cumulative seconds in Judgment Day windows (no bonuses before launch)."""
+    elapsed=max(0,t-JUDGMENT_START)
+    weeks,offset=divmod(elapsed,WEEKEND_WEEK)
+    return weeks*WEEKEND_DAY+min(offset,WEEKEND_DAY)
+
 def weekend_energy_elapsed(start,end):
-    return max(0,end-start)+max(0,min(end,JUDGMENT_END)-max(start,JUDGMENT_START))
+    if end<=start:return 0
+    return end-start+judgment_bonus_elapsed(end)-judgment_bonus_elapsed(start)
 
 def weekend_energy_advance(start,units):
+    """Invert weighted energy time even when offline across several weekends."""
+    if units<=0:return start
     if start<JUDGMENT_START:
         span=min(units,JUDGMENT_START-start)
         start+=span;units-=span
-    if start<JUDGMENT_END and units>0:
-        span=min(units/2,JUDGMENT_END-start)
-        start+=span;units-=span*2
-    return start+units
+        if not units:return start
+    elapsed=start-JUDGMENT_START
+    weeks,offset=divmod(elapsed,WEEKEND_WEEK)
+    weighted=weeks*(WEEKEND_WEEK+WEEKEND_DAY)+offset+min(offset,WEEKEND_DAY)+units
+    weeks,offset=divmod(weighted,WEEKEND_WEEK+WEEKEND_DAY)
+    return JUDGMENT_START+weeks*WEEKEND_WEEK+(offset/2 if offset<=2*WEEKEND_DAY else offset-WEEKEND_DAY)
 
 def public_donation(db,uid,p,now=None):
     now=time.time() if now is None else now
@@ -508,8 +535,8 @@ def payment_callback(db,fields,now):
     raw_price=fields.get("item_price")
     if raw_price!=str(item["price"]):
         if not isinstance(raw_price,str) or not re.fullmatch(r"[1-9][0-9]{0,8}",raw_price):return payment_error(11,"Incorrect price or item")
-        quoted=db.execute("SELECT 1 FROM weekend_sale_quotes WHERE mode=? AND uid=? AND sku=? AND price=? AND quoted>=? AND quoted<?",(mode,uid,sku,int(raw_price),BLACK_FRIDAY_START,BLACK_FRIDAY_END)).fetchone()
-        if not quoted:return payment_error(11,"Incorrect price or item")
+        quoted=db.execute("SELECT quoted FROM weekend_sale_quotes WHERE mode=? AND uid=? AND sku=? AND price=?",(mode,uid,sku,int(raw_price))).fetchone()
+        if not quoted or quoted[0]>now or not black_friday(quoted[0]):return payment_error(11,"Incorrect price or item")
         item=dict(item,price=int(raw_price))
     if fields.get("item_id",sku)!=sku:return payment_error(11,"Incorrect price or item")
     if not db.execute("SELECT 1 FROM creators WHERE uid=?",(uid,)).fetchone() or banned(db,uid):return payment_error(22,"User unavailable")
