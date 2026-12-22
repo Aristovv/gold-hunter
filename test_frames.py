@@ -3,6 +3,16 @@ import threading, unittest, urllib.request, urllib.error
 import server as s
 
 class AnimatedFrameTest(unittest.TestCase):
+    def test_portrait_and_contest_styles(self):
+        html=(s.ROOT/"index.html").read_text()
+        css=html.split('<style id="animated-profile-frames">',1)[1].split('</style>',1)[0]
+        self.assertIn('.pf-frame.pf-animated img:not(.ct-frame-art)', css)
+        self.assertIn('clip-path:circle(50% at 50% 50%)!important', css)
+        self.assertIn('.ct-shell .ct-medallion > img.ct-frame-art', css)
+        self.assertIn('background:transparent!important;background-image:none!important', css)
+        for i in range(5):
+            self.assertIn(f'frame_contest_{i}"]', css)
+
     def test_all_catalog_frames(self):
         srv=s.ThreadingHTTPServer(("127.0.0.1",0),s.Handler)
         t=threading.Thread(target=srv.serve_forever,daemon=True);t.start()

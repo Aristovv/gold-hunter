@@ -656,6 +656,49 @@ header{gap:8px;margin-bottom:16px;min-height:44px}
 .pf-frame_snow{--pf-webp:url("/api/blogger?frame=frame_snow&v=2");--pf-hole:68%;--pf-x:49%;--pf-y:48%;}
 .pf-frame_storm{--pf-webp:url("/api/blogger?frame=frame_storm&v=2");--pf-hole:61%;--pf-x:50%;--pf-y:55%;}
 .pf-frame_void{--pf-webp:url("/api/blogger?frame=frame_void&v=2");--pf-hole:65%;--pf-x:49%;--pf-y:55%;}
+
+/* Keep portrait layers inside each artwork's transparent opening, including
+   the public profile dialog where the portrait may be an unclassed img. */
+.avatar.pf-frame.pf-animated > img,
+.avatar.pf-frame.pf-animated .rank-photo,
+.pf-frame.pf-animated img:not(.ct-frame-art){
+  position:absolute!important;inset:auto!important;
+  left:var(--pf-x,50%)!important;top:var(--pf-y,50%)!important;
+  width:var(--pf-hole,60%)!important;height:var(--pf-hole,60%)!important;
+  min-width:0!important;min-height:0!important;max-width:var(--pf-hole,60%)!important;max-height:var(--pf-hole,60%)!important;
+  box-sizing:border-box!important;aspect-ratio:1!important;object-fit:cover!important;object-position:center!important;
+  transform:translate(-50%,-50%)!important;margin:0!important;padding:0!important;border:0!important;
+  background:transparent!important;border-radius:50%!important;clip-path:circle(50% at 50% 50%)!important;z-index:1!important;
+}
+.avatar.pf-frame.pf-animated > img[hidden],.pf-frame.pf-animated .rank-photo[hidden]{display:none!important}
+.ct-shell .ct-medallion,.ct-shell .ct-medallion.ct-reward-frame,
+.ct-shell .ct-medallion > img.ct-frame-art{
+  background:transparent!important;background-image:none!important;
+  border:0!important;outline:0!important;box-shadow:none!important;
+  padding:0!important;overflow:visible!important;
+}
+.ct-shell .ct-medallion{position:relative!important;isolation:isolate;}
+.ct-shell .ct-medallion .contest-avatar{
+  position:absolute!important;inset:auto!important;left:var(--ct-x,50%)!important;top:var(--ct-y,50%)!important;
+  width:var(--ct-hole,53%)!important;height:var(--ct-hole,53%)!important;min-width:0!important;min-height:0!important;
+  margin:0!important;padding:0!important;border:0!important;border-radius:50%!important;
+  transform:translate(-50%,-50%)!important;overflow:hidden!important;clip-path:circle(50% at 50% 50%)!important;
+  z-index:1!important;background:#152b40!important;
+}
+.ct-shell .ct-medallion .contest-avatar > img{
+  position:absolute!important;inset:0!important;width:100%!important;height:100%!important;min-width:0!important;min-height:0!important;
+  max-width:100%!important;max-height:100%!important;object-fit:cover!important;object-position:center!important;
+  transform:none!important;margin:0!important;padding:0!important;border:0!important;border-radius:50%!important;background:transparent!important;
+}
+.ct-shell .ct-medallion > img.ct-frame-art{
+  position:absolute!important;inset:0!important;width:100%!important;height:100%!important;min-width:0!important;min-height:0!important;max-width:100%!important;max-height:100%!important;object-fit:contain!important;
+  border-radius:0!important;filter:none!important;transform:none!important;z-index:2!important;
+}
+.ct-medallion:has(> .ct-frame-art[src*="frame_contest_0"]){--ct-hole:53%;--ct-x:49%;--ct-y:48%}
+.ct-medallion:has(> .ct-frame-art[src*="frame_contest_1"]){--ct-hole:63%;--ct-x:50%;--ct-y:48%}
+.ct-medallion:has(> .ct-frame-art[src*="frame_contest_2"]){--ct-hole:58%;--ct-x:49%;--ct-y:51%}
+.ct-medallion:has(> .ct-frame-art[src*="frame_contest_3"]){--ct-hole:67%;--ct-x:50%;--ct-y:44%}
+.ct-medallion:has(> .ct-frame-art[src*="frame_contest_4"]){--ct-hole:55%;--ct-x:49%;--ct-y:50%}
 </style>
 </head>
 <body>
