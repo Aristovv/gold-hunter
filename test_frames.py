@@ -12,14 +12,15 @@ class AnimatedFrameTest(unittest.TestCase):
             self.assertEqual(len(frames),19)
             html=(s.ROOT/"index.html").read_text()
             for id in frames:
-                with self.subTest(id=id), urllib.request.urlopen(base+id+"&v=1",timeout=3) as r:
+                with self.subTest(id=id), urllib.request.urlopen(base+id+"&v=2",timeout=3) as r:
                     image=r.read()
                     self.assertEqual(r.headers["Content-Type"],"image/webp")
                     self.assertIn("public",r.headers["Cache-Control"])
                     self.assertEqual(image[:4],b"RIFF")
                     self.assertEqual(image[8:12],b"WEBP")
                     self.assertIn(b"ANIM",image)
-                    self.assertIn(b"ANMF",image)
+                    self.assertGreaterEqual(image.count(b"ANMF"), 24)
+                    self.assertIn("&v=2",html)
                     self.assertIn("pf-"+id+"{--pf-webp:",html)
             for path,status in (("../server",404),("frame_unknown",404),("frame_fire&frame=frame_ice",400)):
                 with self.assertRaises(urllib.error.HTTPError) as err:

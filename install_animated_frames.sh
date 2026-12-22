@@ -2,7 +2,7 @@
 # Install only animated avatar cosmetics into the current live game files.
 set -euo pipefail
 cd /var/www/gold-hunter
-revision=7774dc7c786286bbd49f6ff15043ab0bf8aa1649
+revision=$(git rev-parse --verify "${1:-FETCH_HEAD}^{commit}")
 stage=$(mktemp -d)
 trap 'rm -rf "$stage"' EXIT
 git archive "$revision" index.html server.py frames | tar -xf - -C "$stage"
@@ -72,12 +72,17 @@ rollback() {
 systemctl restart gospodstvo.service || rollback
 ok=0
 for attempt in $(seq 1 12); do
-    if curl -fsS -o "$stage/check.webp" 'http://127.0.0.1:18196/api/blogger?frame=frame_fire&v=1'; then
+    if curl -fsS -o "$stage/check.webp" 'http://127.0.0.1:18196/api/blogger?frame=frame_fire&v=2'; then
         if cmp -s "$stage/check.webp" frames/frame_fire.webp; then ok=1;break;fi
     fi
     sleep 1
 done
 [ "$ok" = 1 ] || rollback
+for asset in frames/frame_*.webp; do
+    id=$(basename "$asset" .webp)
+    curl -fsS -o "$stage/check.webp" "http://127.0.0.1:18196/api/blogger?frame=$id&v=2" || rollback
+    cmp -s "$stage/check.webp" "$asset" || rollback
+done
 systemctl is-active --quiet gospodstvo.service || rollback
-echo "OK: $(find frames -maxdepth 1 -name 'frame_*.webp' | wc -l) animated frames installed; service active"
+echo "OK: $(find frames -maxdepth 1 -name 'frame_*.webp' | wc -l) animated frames V2 installed; service active"
 echo "Backup: $backup"
