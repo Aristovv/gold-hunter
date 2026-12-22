@@ -2413,11 +2413,11 @@ class Handler(BaseHTTPRequestHandler):
         # Do not log launch parameters or authentication data.
         if args and isinstance(args[0],str):args=(args[0].split("?")[0],*args[1:])
         super().log_message(fmt,*args)
-    def reply(self,status,body,mime="application/json; charset=utf-8"):
+    def reply(self,status,body,mime="application/json; charset=utf-8",cache="no-store"):
         if not isinstance(body,bytes):body=json.dumps(body,ensure_ascii=False).encode()
         self.send_response(status)
         self.send_header("Content-Type",mime)
-        self.send_header("Cache-Control","no-store")
+        self.send_header("Cache-Control",cache)
         self.send_header("X-Content-Type-Options","nosniff")
         self.send_header("Referrer-Policy","no-referrer")
         self.send_header("X-XSS-Protection","0")
@@ -2427,6 +2427,22 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         target=urlsplit(self.path)
         path=target.path
+        # Public, immutable cosmetic images: exact catalog IDs only; no player state.
+        if path=="/api/blogger" and target.query.startswith("frame="):
+            try:
+                pairs=parse_qsl(target.query,keep_blank_values=True,max_num_fields=3)
+                args=dict(pairs)
+                if len(args)!=len(pairs) or set(args)-{"frame","v"}:
+                    raise ValueError()
+                frame=args.get("frame","")
+                if not any(i["slot"]=="frame" and i["id"]==frame for i in PROFILE_ITEMS):
+                    self.reply(404,{"error":"Рамка не найдена"});return
+                asset=ROOT/"frames"/(frame+".webp")
+                if not asset.is_file():
+                    self.reply(404,{"error":"Рамка не найдена"});return
+                self.reply(200,asset.read_bytes(),"image/webp","public, max-age=86400");return
+            except ValueError:
+                self.reply(400,{"error":"Неверный запрос"});return
         # Public, read-only legal pages: no login, no DB writes, no payment code.
         if path in ("/privacy","/rules","/api/blogger/legal") or (path in ("/","/index.html","/api/blogger") and target.query.startswith("legal=")):
             try:
