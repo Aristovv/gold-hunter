@@ -1099,7 +1099,7 @@ function v2Detail(){
  const v=p().v2||{},l=v.live,day=Math.floor((data.now||Date.now()/1000)/86400),last=v.last_live;
  const btn=(action,label,disabled=false)=>'<button class="secondary" data-action="'+action+'" '+(disabled?'disabled':'')+'>'+label+'</button>';
  const goals=[[10,'Первые 10 публикаций',p().count,'posts10',300],[50,'50 публикаций',p().count,'posts50',1200],[100,'100 публикаций',p().count,'posts100',3000]];
- return '<section class="card v2-hub"><h3>Прямые эфиры</h3><small>Виртуальная аудитория · игровые донаты · один эфир в сутки</small>'+ (l?'<div class="v2-live"><b>🔴 В ЭФИРЕ</b><strong>'+ (l.base+l.interactions*2)+' зрителей</strong><small>Чат: '+['Привет!','Классный эфир!','Расскажи о канале!'][l.interactions%3]+'</small>'+btn('v2_live_chat','Ответить зрителям',l.interactions>=5)+btn('v2_live_finish','Завершить эфир')+'</div>':btn('v2_live_start','Начать эфир · 15 энергии',v.live_day===day))+(last?'<small>Последний эфир: '+last.viewers+' зрителей · '+last.reward+' ₽ · '+last.seconds+' сек.</small>':'')+'</section><section class="card v2-hub"><h3>Серия ежедневных подарков</h3><div class="v2-days">'+Array.from({length:7},(_,i)=>'<span class="'+(i<(p().login_streak||0)&&p().login_day>=day-1?'done':'')+'">'+(i+1)+'<small>'+(150+i*50)+' ₽</small></span>').join('')+'</div><small>После пропуска дня серия начинается заново.</small></section><section class="card v2-hub"><h3>Достижения</h3>'+goals.map(([n,t,x,key,reward],i)=>'<div class="v2-goal"><span class="v2-medal '+(Number(x)>=n?'earned':'')+'">'+['★','◆','▶','♛'][i]+'</span><b>'+t+'</b><small>'+Math.min(n,Number(x)||0)+' / '+n+'</small><div class="v2-career-track"><i style="width:'+Math.min(100,Math.max(0,(Number(x)||0)/n*100))+'%"></i></div><button class="secondary v2-claim" data-action="v2_achievement" data-item="'+key+'" '+((v.achievements||[]).includes(key)||Number(x)<n?'disabled':'')+'>'+((v.achievements||[]).includes(key)?'Получено':'Забрать '+money(reward))+'</button></div>').join('')+'</section>';
+ return '<section class="card v2-hub"><h3>Прямые эфиры</h3><small>30 минут · до 30 ответов чату · один эфир в сутки</small>'+ (l?'<div class="v2-live"><b>🔴 В ЭФИРЕ</b><strong>'+ (l.base+l.interactions*2)+' зрителей</strong><small>Чат: '+['Привет!','Классный эфир!','Расскажи о канале!'][l.interactions%3]+'</small><small class="v2-chat-count">Ответов: '+l.interactions+' / '+(l.chat_limit??5)+'</small>'+btn('v2_live_chat','Ответить зрителям',true)+btn('v2_live_finish','Завершить эфир',true)+'</div>':btn('v2_live_start','Начать эфир · 15 энергии',v.live_day===day))+(last?'<small>Последний эфир: '+last.viewers+' зрителей · '+last.reward+' ₽ · '+Math.floor(last.seconds/60)+' мин. '+(last.seconds%60)+' сек.</small>':'')+'</section><section class="card v2-hub"><h3>Серия ежедневных подарков</h3><div class="v2-days">'+Array.from({length:7},(_,i)=>'<span class="'+(i<(p().login_streak||0)&&p().login_day>=day-1?'done':'')+'">'+(i+1)+'<small>'+(150+i*50)+' ₽</small></span>').join('')+'</div><small>После пропуска дня серия начинается заново.</small></section><section class="card v2-hub"><h3>Достижения</h3>'+goals.map(([n,t,x,key,reward],i)=>'<div class="v2-goal"><span class="v2-medal '+(Number(x)>=n?'earned':'')+'">'+['★','◆','▶','♛'][i]+'</span><b>'+t+'</b><small>'+Math.min(n,Number(x)||0)+' / '+n+'</small><div class="v2-career-track"><i style="width:'+Math.min(100,Math.max(0,(Number(x)||0)/n*100))+'%"></i></div><button class="secondary v2-claim" data-action="v2_achievement" data-item="'+key+'" '+((v.achievements||[]).includes(key)||Number(x)<n?'disabled':'')+'>'+((v.achievements||[]).includes(key)?'Получено':'Забрать '+money(reward))+'</button></div>').join('')+'</section>';
 }
 function v2Hub(){const v=p().v2||{};return '<section class="card v2-launchpad"><button class="secondary" data-action="v2_open" data-item="daily">🎁 Календарь <small>'+ (p().login_streak||0)+' дней</small></button><button class="secondary" data-action="v2_open" data-item="goals">🏆 Достижения</button><button class="secondary" data-action="v2_open" data-item="team">👥 Команда <small>'+ (p().team||[]).length+'</small></button></section>'}
 let v2Page='live';
@@ -1111,7 +1111,24 @@ function showV2(page=v2Page){
  if(page==='team')body=teamPanel(true);if(page==='goals')body+=milestone();if(page==='daily')body=loginReward()+body;
  $('modal-body').innerHTML='<div class="split"><h2>'+({live:'Прямой эфир',daily:'Календарь',goals:'Достижения',team:'Команда'}[page])+'</h2><button class="close" data-action="close">✕</button></div>'+body;updateV2Clock();
 }
-function updateV2Clock(){const el=document.querySelector('.v2-clock');if(!el)return;const sec=Math.max(0,Math.min(120,Math.floor(Date.now()/1000-Number(el.dataset.liveStart))));el.textContent=String(Math.floor(sec/60)).padStart(2,'0')+':'+String(sec%60).padStart(2,'0');const finish=document.querySelector('[data-action="v2_live_finish"]');if(finish)finish.disabled=sec<30;const chat=document.querySelector('[data-action="v2_live_chat"]');if(chat){const l=p().v2?.live;chat.disabled=!l||sec>=120||l.interactions>=5||Date.now()/1000-l.last<10;}}
+function updateV2Clock(){
+ const el=document.querySelector('.v2-clock');if(!el||!data)return;
+ const l=p().v2?.live;
+ if(!l){if(modalMode==='v2'&&v2Page==='live')showV2('live');return}
+ const duration=l.duration??120,interval=l.chat_interval??10,limit=l.chat_limit??5;
+ const now=Number(data.now)+(Date.now()-Number(data.received||Date.now()))/1000;
+ const left=Math.max(0,Math.ceil(Number(l.start)+duration-now));
+ const clock=s=>String(Math.floor(s/60)).padStart(2,'0')+':'+String(s%60).padStart(2,'0');
+ el.textContent=clock(left);
+ const finish=document.querySelector('[data-action="v2_live_finish"]');
+ if(finish){finish.disabled=left>0||!!busy;finish.textContent=left?'Эфир завершится через '+clock(left):'Завершить эфир'}
+ const chat=document.querySelector('[data-action="v2_live_chat"]');
+ if(chat){
+   const wait=l.interactions?Math.max(0,Math.ceil(Number(l.last)+interval-now)):0;
+   chat.disabled=left===0||l.interactions>=limit||wait>0||!!busy;
+   chat.textContent=left===0?'Эфир завершён':l.interactions>=limit?'Все ответы использованы':wait?'Следующий ответ через '+clock(wait):'Ответить зрителям';
+ }
+}
 setInterval(updateV2Clock,1000);
 function studioCareerProgress(){
  const subs=Math.max(0,Number(p().subs)||0),peak=Math.max(subs,Number(p().subs_peak)||0);

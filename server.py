@@ -1601,6 +1601,7 @@ def video_values(v,now):
                 revenue=base["revenue"]+int(added*v["rpm"]/1000))
 
 def refresh(p, now):
+    finish_v2_live(p,now)
     career_init(p)
     day=int(now//86400)
     current_week=week_start(now)
@@ -2153,25 +2154,44 @@ def v2_action(p,data,now):
         if p["energy"]==100:p["energy_at"]=now
         p["energy"]-=15
         v["live_day"]=day
-        v["live"]=dict(start=now,interactions=0,last=0,base=min(500,3+int(math.sqrt(max(0,p["subs"])))))
-        return "Эфир начался!"
+        v["live"]=dict(start=now,duration=1800,chat_interval=60,chat_limit=30,interactions=0,last=None,base=min(500,3+int(math.sqrt(max(0,p["subs"])))))
+        return "Эфир начался! До завершения 30 минут."
     live=v.get("live")
-    if not live:raise GameError("Нет активного эфира.")
+    if not live:
+        if cmd=="v2_live_finish" and v.get("last_live"):
+            return "Эфир уже завершён."
+        raise GameError("Нет активного эфира.")
+    duration=live.get("duration",120)
+    interval=live.get("chat_interval",10)
+    limit=live.get("chat_limit",5)
     if cmd=="v2_live_chat":
-        if now-live["start"]>=120 or live["interactions"]>=5 or now-live["last"]<10:raise GameError("Действие пока недоступно.")
+        if now>=live["start"]+duration:raise GameError("Эфир уже завершён.")
+        if live["interactions"]>=limit:raise GameError("Лимит ответов за эфир достигнут.")
+        last=live.get("last")
+        if live["interactions"] and last is not None and now-last<interval:
+            raise GameError(f"Следующий ответ через {math.ceil(interval-(now-last))} сек.")
         live["last"]=now
         live["interactions"]+=1
         return "Зрители оценили общение!"
     if cmd=="v2_live_finish":
-        if now-live["start"]<30:raise GameError("Эфир должен длиться хотя бы 30 секунд.")
-        seconds=min(120,int(now-live["start"]))
-        viewers=live["base"]+live["interactions"]*2
-        reward=min(250,viewers*seconds//60)
-        p["cash"]+=reward
-        v["last_live"]=dict(viewers=viewers,reward=reward,seconds=seconds)
-        v["live"]=None
-        return "Эфир завершён: "+str(reward)+" ₽"
+        if now<live["start"]+duration:raise GameError("Эфир ещё не завершён.")
+        return finish_v2_live(p,now)
     raise GameError("Неизвестная команда.")
+
+def finish_v2_live(p,now):
+    """Settle an expired broadcast exactly once; preserve the existing payout cap."""
+    v=p.get("v2",{})
+    live=v.get("live")
+    if not live:return ""
+    seconds=live.get("duration",120)
+    if now<live["start"]+seconds:return ""
+    viewers=live["base"]+live["interactions"]*2
+    reward=min(250,viewers*seconds//60)
+    p["cash"]+=reward
+    v["last_live"]=dict(viewers=viewers,reward=reward,seconds=seconds,interactions=live["interactions"])
+    v["live"]=None
+    return "Эфир завершён: "+str(reward)+" ₽"
+
 
 def social_action(db,uid,p,data,now):
     cmd=data["action"]
