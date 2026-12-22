@@ -1208,7 +1208,7 @@ function weekendEventBanner(onlySale=false){
  const active=w.active===ev.id,ended=Number(data.now)>=ev.end,isJudgment=ev.id==='judgment';
  const title=isJudgment?'🔥 Судный день':'🖤 Чёрная пятница';
  const info=isJudgment?'×2 очки конкурса · ×2 энергия · +25% доход от новых роликов':'За нового приглашённого +2 подписчика · скидка 50% на весь магазин';
- return '<article class="weekend-event '+(isJudgment?'judgment':'black-friday')+(ended?' weekend-ended':'')+'"><div class="split"><h3>'+title+'</h3>'+(ended?'<span class="weekend-clock">Завершено</span>':'<span class="weekend-clock" data-weekend-time="'+(active?ev.end:ev.start)+'">--:--:--</span>')+'</div><p>'+(ended?'Событие закончилось':(active?'До окончания':'До начала · '+(isJudgment?'27 декабря':'25 декабря')+' · 00:00 ЕКБ')+'<span class="weekend-info">'+info+'</span>')+'</p></article>';
+ return '<article class="weekend-event '+(isJudgment?'judgment':'black-friday')+(ended?' weekend-ended':'')+'"><div class="split"><h3>'+title+'</h3>'+(ended?'<span class="weekend-clock">Завершено</span>':'<span class="weekend-clock" data-weekend-time="'+(active?ev.end:ev.start)+'">--:--:--</span>')+'</div><p>'+(ended?'Событие закончилось':(active?'До окончания':'До начала · '+(isJudgment?'27 декабря':'25 декабря')+' · 00:00 МСК')+'<span class="weekend-info">'+info+'</span>')+'</p></article>';
  }).join('');
 }
 function updateWeekendClocks(){

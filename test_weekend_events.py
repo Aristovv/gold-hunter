@@ -23,6 +23,10 @@ class WeekendEvents(unittest.TestCase):
         s.DB,s.PAYMENT_SECRET,s.PAYMENT_MODE=self.old
         self.temp.cleanup()
     def test_all_prices_and_windows(self):
+        from datetime import datetime, timezone, timedelta
+        msk=timezone(timedelta(hours=3))
+        self.assertEqual(datetime.fromtimestamp(s.BLACK_FRIDAY_START,msk),datetime(2026,12,25,tzinfo=msk))
+        self.assertEqual(datetime.fromtimestamp(s.JUDGMENT_START,msk),datetime(2026,12,27,tzinfo=msk))
         self.assertEqual(s.BLACK_FRIDAY_END-s.BLACK_FRIDAY_START,86400)
         self.assertEqual(s.JUDGMENT_END-s.JUDGMENT_START,86400)
         for item in s.DONATE_CATALOG+s.GEAR+s.DECOR+s.TEAM+s.WINTER_ITEMS:

@@ -383,8 +383,8 @@ def paid_gift_item(db,uid,sku):
     name=f"{cash} рублей" if cash else f"VIP {days} дней" if days else f"Энергия ×{energy}"
     return dict(id=sku,name="Подарок: "+name,price=price,cash=cash,decor=[],vip=False,gift_target=target,vip_days=days,energy_units=energy)
 
-# Weekend events: one-time calendar windows in UTC+5 (Yekaterinburg).
-BLACK_FRIDAY_START, BLACK_FRIDAY_END, JUDGMENT_START, JUDGMENT_END = (1798138800, 1798225200, 1798311600, 1798398000)
+# Weekend events: one-time calendar windows in UTC+3 (Moscow).
+BLACK_FRIDAY_START, BLACK_FRIDAY_END, JUDGMENT_START, JUDGMENT_END = (1798146000, 1798232400, 1798318800, 1798405200)
 def black_friday(now):
     return BLACK_FRIDAY_START <= now < BLACK_FRIDAY_END
 

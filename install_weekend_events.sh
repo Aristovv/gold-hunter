@@ -10,8 +10,8 @@ cat > "$stage/weekend24.patch" <<'WEEKEND_PATCH'
 +++ server.py
 @@ -385,5 +385,45 @@
  
-+# Weekend events: one-time calendar windows in UTC+5 (Yekaterinburg).
-+BLACK_FRIDAY_START, BLACK_FRIDAY_END, JUDGMENT_START, JUDGMENT_END = (1798138800, 1798225200, 1798311600, 1798398000)
++# Weekend events: one-time calendar windows in UTC+3 (Moscow).
++BLACK_FRIDAY_START, BLACK_FRIDAY_END, JUDGMENT_START, JUDGMENT_END = (1798146000, 1798232400, 1798318800, 1798405200)
 +def black_friday(now):
 +    return BLACK_FRIDAY_START <= now < BLACK_FRIDAY_END
 +
@@ -221,7 +221,7 @@ cat > "$stage/weekend24.patch" <<'WEEKEND_PATCH'
 + const active=w.active===ev.id,ended=Number(data.now)>=ev.end,isJudgment=ev.id==='judgment';
 + const title=isJudgment?'🔥 Судный день':'🖤 Чёрная пятница';
 + const info=isJudgment?'×2 очки конкурса · ×2 энергия · +25% доход от новых роликов':'За нового приглашённого +2 подписчика · скидка 50% на весь магазин';
-+ return '<article class="weekend-event '+(isJudgment?'judgment':'black-friday')+(ended?' weekend-ended':'')+'"><div class="split"><h3>'+title+'</h3>'+(ended?'<span class="weekend-clock">Завершено</span>':'<span class="weekend-clock" data-weekend-time="'+(active?ev.end:ev.start)+'">--:--:--</span>')+'</div><p>'+(ended?'Событие закончилось':(active?'До окончания':'До начала · '+(isJudgment?'27 декабря':'25 декабря')+' · 00:00 ЕКБ')+'<span class="weekend-info">'+info+'</span>')+'</p></article>';
++ return '<article class="weekend-event '+(isJudgment?'judgment':'black-friday')+(ended?' weekend-ended':'')+'"><div class="split"><h3>'+title+'</h3>'+(ended?'<span class="weekend-clock">Завершено</span>':'<span class="weekend-clock" data-weekend-time="'+(active?ev.end:ev.start)+'">--:--:--</span>')+'</div><p>'+(ended?'Событие закончилось':(active?'До окончания':'До начала · '+(isJudgment?'27 декабря':'25 декабря')+' · 00:00 МСК')+'<span class="weekend-info">'+info+'</span>')+'</p></article>';
 + }).join('');
 +}
 +function updateWeekendClocks(){
@@ -267,7 +267,25 @@ cat > "$stage/weekend24.patch" <<'WEEKEND_PATCH'
 +setInterval(()=>{if(!data)return;if(modalMode==='compose'){const btn=$('modal-body').querySelector('[data-action=publish]');const f=data.formats.find(x=>x.id===format);const wait=publishWait();if(btn&&f){btn.disabled=!!(busy||wait||p().energy<f.energy||!validPackaging());btn.textContent=wait?'Следующий ролик через '+wait+' сек':'Опубликовать · '+f.energy+' эн.'}}const x=$('energy-timer');if(x&&p().energy<100){const now=data.now+(Date.now()-data.received)/1000;const sec=Math.max(0,Math.ceil((data.energy_next_at??(p().energy_at+data.energy_period))-now));x.textContent='Следующая энергия через '+sec+' сек'}},1000);
  setInterval(()=>{if(!document.hidden&&!busy)api('state').then(ok=>{if(!ok)return;if(modalOpen){if(document.activeElement?.id!=='video-title-input')drawModal()}else if(modalMode==='details'&&activeDetail)showDetails(activeDetail,true);else if(modalMode==='comments')showComments(true);else if(modalMode==='notices')showNotices(true);else if(modalMode==='winter')showWinter(true);else if(modalMode==='pass')showPass(true);else if(modalMode==='contest')showContest(true);else if(modalMode==='appearance')showAppearance(true);else if(modalMode==='campaigns')showCampaigns(true);else if(modalMode==='support')showSupport(true)})},12000);
 WEEKEND_PATCH
-if (cd "$stage" && patch --dry-run --batch --forward --fuzz=0 -p0 < weekend24.patch); then
+if grep -Fq 'BLACK_FRIDAY_START, BLACK_FRIDAY_END, JUDGMENT_START, JUDGMENT_END = (1798138800, 1798225200, 1798311600, 1798398000)' "$stage/server.py"; then
+    # Update a deployed UTC+5 version without replacing any unrelated code.
+    python3 - "$stage" <<'WEEKEND_TZ'
+from pathlib import Path
+import sys
+stage=Path(sys.argv[1])
+server=stage/"server.py"
+html=stage/"index.html"
+s=server.read_text()
+h=html.read_text()
+old="BLACK_FRIDAY_START, BLACK_FRIDAY_END, JUDGMENT_START, JUDGMENT_END = (1798138800, 1798225200, 1798311600, 1798398000)"
+new="BLACK_FRIDAY_START, BLACK_FRIDAY_END, JUDGMENT_START, JUDGMENT_END = (1798146000, 1798232400, 1798318800, 1798405200)"
+if s.count(old)!=1 or h.count("00:00 ЕКБ")!=1 or "function weekendEventBanner(" not in h:
+    raise SystemExit("STOP: unexpected event code; nothing changed.")
+server.write_text(s.replace(old,new).replace("UTC+5 (Yekaterinburg)","UTC+3 (Moscow)"))
+html.write_text(h.replace("00:00 ЕКБ","00:00 МСК"))
+print("Weekend event times changed to Moscow.")
+WEEKEND_TZ
+elif (cd "$stage" && patch --dry-run --batch --forward --fuzz=0 -p0 < weekend24.patch); then
     (cd "$stage" && patch --batch --forward --fuzz=0 -p0 < weekend24.patch)
 elif (cd "$stage" && patch --dry-run --batch --reverse --fuzz=0 -p0 < weekend24.patch >/dev/null 2>&1); then
     echo "Weekend events already installed"; exit 0
