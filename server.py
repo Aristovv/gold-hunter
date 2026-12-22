@@ -383,9 +383,49 @@ def paid_gift_item(db,uid,sku):
     name=f"{cash} рублей" if cash else f"VIP {days} дней" if days else f"Энергия ×{energy}"
     return dict(id=sku,name="Подарок: "+name,price=price,cash=cash,decor=[],vip=False,gift_target=target,vip_days=days,energy_units=energy)
 
+# Weekend events: one-time calendar windows in UTC+5 (Yekaterinburg).
+BLACK_FRIDAY_START, BLACK_FRIDAY_END, JUDGMENT_START, JUDGMENT_END = (1798138800, 1798225200, 1798311600, 1798398000)
+def black_friday(now):
+    return BLACK_FRIDAY_START <= now < BLACK_FRIDAY_END
+
+def judgment_day(now):
+    return JUDGMENT_START <= now < JUDGMENT_END
+
+def weekend_events_init(db):
+    db.execute("CREATE TABLE IF NOT EXISTS weekend_referral_bonus(invited TEXT PRIMARY KEY, inviter TEXT NOT NULL, created INTEGER NOT NULL)")
+    db.execute("CREATE TABLE IF NOT EXISTS weekend_sale_quotes(mode TEXT NOT NULL,uid TEXT NOT NULL,sku TEXT NOT NULL,price INTEGER NOT NULL,quoted INTEGER NOT NULL,PRIMARY KEY(mode,uid,sku,price))")
+
+def weekend_events_public(now):
+    events=[dict(id="black_friday",start=BLACK_FRIDAY_START,end=BLACK_FRIDAY_END),dict(id="judgment",start=JUDGMENT_START,end=JUDGMENT_END)]
+    return dict(active=next((x["id"] for x in events if x["start"]<=now<x["end"]),None),events=events if now<JUDGMENT_END else [])
+
+def weekend_discount(item):
+    return 50 if item.get("price") else 0
+
+def weekend_price(item,now):
+    price=item["price"]
+    if not price:return price
+    return max(1,price//2) if black_friday(now) else price
+
+def weekend_product(item,now):
+    return dict(item,price=weekend_price(item,now),original_price=item["price"],discount=weekend_discount(item) if black_friday(now) else 0)
+
+def weekend_energy_elapsed(start,end):
+    return max(0,end-start)+max(0,min(end,JUDGMENT_END)-max(start,JUDGMENT_START))
+
+def weekend_energy_advance(start,units):
+    if start<JUDGMENT_START:
+        span=min(units,JUDGMENT_START-start)
+        start+=span;units-=span
+    if start<JUDGMENT_END and units>0:
+        span=min(units/2,JUDGMENT_END-start)
+        start+=span;units-=span*2
+    return start+units
+
 def public_donation(db,uid,p,now=None):
+    now=time.time() if now is None else now
     rows=db.execute("SELECT sku,price,state,mode,updated FROM donation_orders WHERE receiver=? ORDER BY id DESC LIMIT 10",(uid,))
-    return dict(mode=payment_mode(uid),catalog=[dict(i,owned=purchase_owned(p,i),available=not i.get("season_pass") or winter_active(time.time() if now is None else now)) for i in DONATE_CATALOG],
+    return dict(mode=payment_mode(uid),catalog=[dict(i,price=weekend_price(i,now),original_price=i["price"],discount=weekend_discount(i) if black_friday(now) else 0,owned=purchase_owned(p,i),available=not i.get("season_pass") or winter_active(now)) for i in DONATE_CATALOG],
                 debt=p.get("donation_debt",0),orders=[dict(r) for r in rows])
 
 def payment_error(code,message,critical=True):
@@ -415,7 +455,10 @@ def payment_callback(db,fields,now):
         p=load_player(db,uid,now)
         if purchase_owned(p,item):return payment_error(21,"Already owned")
         if item.get("season_pass") and not winter_active(now):return payment_error(21,"Season ended")
-        return {"response":{"title":item["name"][:48],"price":item["price"],"item_id":sku,"expiration":0}}
+        price=weekend_price(item,now)
+        if price!=item["price"]:
+            db.execute("INSERT OR REPLACE INTO weekend_sale_quotes VALUES(?,?,?,?,?)",(mode,uid,sku,price,int(now)))
+        return {"response":{"title":item["name"][:48],"price":price,"item_id":sku,"expiration":0}}
     if event!="order_status_change":return payment_error(11,"Unknown notification")
     order=fields.get("order_id","");status=fields.get("status","")
     if not re.fullmatch(r"[1-9][0-9]{0,18}",order) or status not in ("chargeable","refunded"):return payment_error(11,"Invalid order")
@@ -462,7 +505,13 @@ def payment_callback(db,fields,now):
     if payment_mode(uid)!=mode:return payment_error(21,"Payments disabled")
     if not item:return payment_error(20,"Item not found")
     if item.get("season_pass") and not winter_active(now):return payment_error(21,"Season ended")
-    if fields.get("item_price")!=str(item["price"]) or fields.get("item_id",sku)!=sku:return payment_error(11,"Incorrect price or item")
+    raw_price=fields.get("item_price")
+    if raw_price!=str(item["price"]):
+        if not isinstance(raw_price,str) or not re.fullmatch(r"[1-9][0-9]{0,8}",raw_price):return payment_error(11,"Incorrect price or item")
+        quoted=db.execute("SELECT 1 FROM weekend_sale_quotes WHERE mode=? AND uid=? AND sku=? AND price=? AND quoted>=? AND quoted<?",(mode,uid,sku,int(raw_price),BLACK_FRIDAY_START,BLACK_FRIDAY_END)).fetchone()
+        if not quoted:return payment_error(11,"Incorrect price or item")
+        item=dict(item,price=int(raw_price))
+    if fields.get("item_id",sku)!=sku:return payment_error(11,"Incorrect price or item")
     if not db.execute("SELECT 1 FROM creators WHERE uid=?",(uid,)).fetchone() or banned(db,uid):return payment_error(22,"User unavailable")
     p=load_player(db,uid,now);career_init(p);refresh(p,now)
     if purchase_owned(p,item):return payment_error(21,"Already owned")
@@ -1131,6 +1180,8 @@ def contest_init(db):
     db.execute("INSERT OR IGNORE INTO contest_meta(id,started) VALUES(1,?)",(int(time.time()),))
     if "reached" not in {r["name"] for r in db.execute("PRAGMA table_info(contest_scores)")}:
         db.execute("ALTER TABLE contest_scores ADD COLUMN reached REAL NOT NULL DEFAULT 0")
+    if "event_bonus" not in {r["name"] for r in db.execute("PRAGMA table_info(contest_scores)")}:
+        db.execute("ALTER TABLE contest_scores ADD COLUMN event_bonus INTEGER NOT NULL DEFAULT 0")
 def contest_vip(p):
     return bool(p.get("vip") or p.get("contest_vip_until",0)>time.time() or any(t>time.time() for t in p.get("paid_vip_terms",{}).values()))
 def contest_refs(db,uid,now):
@@ -1143,14 +1194,18 @@ def contest_refs(db,uid,now):
     active=db.execute("SELECT COUNT(*) FROM referral_rewards WHERE uid=? AND reward_key LIKE 'friend:vk:%:100' AND "+stamp+">=? AND "+stamp+"<?",(uid,started,CONTEST_END)).fetchone()[0]
     db.execute("INSERT OR IGNORE INTO contest_scores(uid) VALUES(?)",(uid,))
     db.execute("UPDATE contest_scores SET refs=?,active_refs=? WHERE uid=?",(refs,active,uid))
-    expr="(views/1000)*20+(subs/100)*50+pubs*10+days*25+refs*100+active_refs*200"
+    expr="(views/1000)*20+(subs/100)*50+pubs*10+days*25+refs*100+active_refs*200+event_bonus"
     db.execute("UPDATE contest_scores SET reached=CASE WHEN score<>"+expr+" THEN ? ELSE reached END,score="+expr+" WHERE uid=?",(now,uid))
 def contest_tick(db,uid,p,before,now):
     if not uid.startswith("vk:") or now>=CONTEST_END:return
     db.execute("INSERT OR IGNORE INTO contest_scores(uid) VALUES(?)",(uid,))
     day=int((now+10800)//86400)
     delta=[max(0,int(p.get(k,0))-int(before.get(k,0))) for k in ("views","subs","count")]
-    db.execute("UPDATE contest_scores SET views=views+?,subs=subs+?,pubs=pubs+?,days=days+(last_day<>?),last_day=? WHERE uid=?",(*delta,day,day,uid))
+    bonus=0
+    if judgment_day(now):
+        old=db.execute("SELECT views,subs,pubs,days,last_day FROM contest_scores WHERE uid=?",(uid,)).fetchone()
+        bonus=((old["views"]+delta[0])//1000-old["views"]//1000)*20+((old["subs"]+delta[1])//100-old["subs"]//100)*50+delta[2]*10+(old["last_day"]!=day)*25
+    db.execute("UPDATE contest_scores SET views=views+?,subs=subs+?,pubs=pubs+?,days=days+(last_day<>?),last_day=?,event_bonus=event_bonus+? WHERE uid=?",(*delta,day,day,bonus,uid))
     contest_refs(db,uid,now)
     row=db.execute("SELECT inviter FROM referral_links WHERE invited=?",(uid,)).fetchone()
     if row:contest_refs(db,row[0],now)
@@ -1173,13 +1228,14 @@ def contest_finalize(db,now):
 def public_contest(db,uid,now):
     rows=contest_rows(db)
     mine=db.execute("SELECT * FROM contest_scores WHERE uid=?",(uid,)).fetchone()
-    return dict(end=CONTEST_END,active=now<CONTEST_END,score=mine["score"] if mine else 0,place=mine["place"] if mine else 0,breakdown=dict(views=(mine["views"]//1000)*20,subs=(mine["subs"]//100)*50,pubs=mine["pubs"]*10,days=mine["days"]*25,refs=mine["refs"]*100,active_refs=mine["active_refs"]*200) if mine else {},leaders=[dict(name=json.loads(r["data"])["name"],vk_profile=vk_profile(r["uid"],json.loads(r["data"]).get("vk_profile")),score=r["score"],mine=r["uid"]==uid,place=i) for i,r in enumerate(rows,1)],prizes=CONTEST_PRIZES,vip=CONTEST_VIP)
+    return dict(end=CONTEST_END,active=now<CONTEST_END,score=mine["score"] if mine else 0,place=mine["place"] if mine else 0,breakdown=dict(views=(mine["views"]//1000)*20,subs=(mine["subs"]//100)*50,pubs=mine["pubs"]*10,days=mine["days"]*25,refs=mine["refs"]*100,active_refs=mine["active_refs"]*200,event_bonus=mine["event_bonus"]) if mine else {},leaders=[dict(name=json.loads(r["data"])["name"],vk_profile=vk_profile(r["uid"],json.loads(r["data"]).get("vk_profile")),score=r["score"],mine=r["uid"]==uid,place=i) for i,r in enumerate(rows,1)],prizes=CONTEST_PRIZES,vip=CONTEST_VIP)
 
 def init_db():
     with connect() as db:
         db.execute("PRAGMA journal_mode=WAL")
         winter_init_db(db)
         contest_init(db)
+        weekend_events_init(db)
         db.execute("CREATE TABLE IF NOT EXISTS creators (uid TEXT PRIMARY KEY, data TEXT NOT NULL, subscribers INTEGER NOT NULL DEFAULT 0)")
         db.execute("CREATE INDEX IF NOT EXISTS creators_rank ON creators(subscribers DESC)")
         db.execute("""CREATE TABLE IF NOT EXISTS donation_orders(id INTEGER PRIMARY KEY AUTOINCREMENT,mode TEXT NOT NULL,order_id TEXT NOT NULL,receiver TEXT NOT NULL,sku TEXT NOT NULL,price INTEGER NOT NULL,state TEXT NOT NULL,created INTEGER NOT NULL,updated INTEGER NOT NULL,reward TEXT NOT NULL,UNIQUE(mode,order_id))""")
@@ -1397,7 +1453,7 @@ def referral_count_bonus(db, uid, p, now):
 
 def referral_update(db, uid, p, now):
     row = db.execute(
-        "SELECT inviter FROM referral_links WHERE invited=?",
+        "SELECT inviter,created FROM referral_links WHERE invited=?",
         (uid,)
     ).fetchone()
     if not row:
@@ -1408,6 +1464,14 @@ def referral_update(db, uid, p, now):
     other = load_player(db, inviter, now)
     subs = int(p.get("subs", 0))
     before = other["cash"]
+    bonus_subs=False
+    if black_friday(row["created"]) and not banned(db,uid) and not banned(db,inviter):
+        bonus_subs=db.execute("INSERT OR IGNORE INTO weekend_referral_bonus VALUES(?,?,?)",(uid,inviter,int(now))).rowcount==1
+        if bonus_subs:
+            other["subs"]+=2
+            other["subs_peak"]=max(other.get("subs_peak",0),other["subs"])
+            other.setdefault("notices",[])
+            add_notice(other,"award","Чёрная пятница","+2 подписчика за нового приглашённого игрока",now)
     referral_pay(db, inviter, other,
                  "join:" + uid, 500, now)
     for level, amount in REF_LEVELS:
@@ -1418,7 +1482,7 @@ def referral_update(db, uid, p, now):
     if subs >= 100:
         referral_pay(db, uid, p, "welcome", 500, now)
     referral_count_bonus(db, inviter, other, now)
-    if other["cash"] != before:
+    if other["cash"] != before or bonus_subs:
         save_player(db, inviter, other)
 
 
@@ -1629,9 +1693,9 @@ def refresh(p, now):
     if p["energy"] >= 100:
         p["energy_at"]=now
     else:
-        gained=max(0,int((now-p["energy_at"])//ENERGY_PERIOD))
+        gained=max(0,int(weekend_energy_elapsed(p["energy_at"],now)//ENERGY_PERIOD))
         p["energy"]=min(100,p["energy"]+gained)
-        p["energy_at"]=now if p["energy"]==100 else p["energy_at"]+gained*ENERGY_PERIOD
+        p["energy_at"]=now if p["energy"]==100 else weekend_energy_advance(p["energy_at"],gained*ENERGY_PERIOD)
     for v in p["posts"]:
         migrate_video(v,now)
         if "notice_views" not in v:
@@ -1780,7 +1844,7 @@ def public_pass(db,uid,p,now):
         rows.append(row)
     return dict(xp=xp,level=level,step=PASS_STEP,max_level=PASS_LEVELS,active=winter_active(now),
                 claim_open=pass_claims_open(now),end=WINTER_END,claim_end=WINTER_SHOP_END,premium=premium,
-                sku=PASS_SKU,price=lookup(DONATE_CATALOG,PASS_SKU)["price"],rows=rows,available=available)
+                sku=PASS_SKU,price=weekend_price(lookup(DONATE_CATALOG,PASS_SKU),now),rows=rows,available=available)
 
 def claim_season_pass(db,uid,p,now):
     if not pass_claims_open(now):raise GameError("Срок получения наград завершён.")
@@ -1889,8 +1953,8 @@ def winter_action(db,uid,p,data,now):
         r=winter_progress(db,uid);bit=item["bit"]
         if cmd=="winter_buy":
             if not WINTER_START<=now<WINTER_SHOP_END:raise GameError("Зимний магазин закрыт.")
-            if r["owned"]&bit or r["snow"]<item["price"]:raise GameError("Предмет уже получен или не хватает снежинок.")
-            db.execute("UPDATE winter_progress SET snow=snow-?,owned=owned|?,equipped=equipped|? WHERE uid=?",(item["price"],bit,bit,uid))
+            if r["owned"]&bit or r["snow"]<weekend_price(item,now):raise GameError("Предмет уже получен или не хватает снежинок.")
+            db.execute("UPDATE winter_progress SET snow=snow-?,owned=owned|?,equipped=equipped|? WHERE uid=?",(weekend_price(item,now),bit,bit,uid))
             return "Украшение получено и установлено!"
         if not r["owned"]&bit:raise GameError("Сначала получи украшение.")
         db.execute("UPDATE winter_progress SET equipped=? WHERE uid=?",(r["equipped"]^bit,uid))
@@ -1931,7 +1995,7 @@ def public_winter(db,uid,p,now):
         calendar=["claimed" if days.get(i) and days[i]["gift"] else "today" if active and i==day else "missed" if i<day else "future" for i in range(WINTER_DAYS)],
         pubs=today["pubs"] if today else 0,gift_claimed=bool(today and today["gift"]),task_claimed=bool(today and today["task"]),
         gift_cash=120+min(5000,max(0,p["subs"])//100),
-        items=[dict({k:v for k,v in x.items() if k!="bit"},owned=bool(owned&x["bit"]),equipped=bool(equipped&x["bit"])) for x in WINTER_ITEMS],
+        items=[dict({k:v for k,v in weekend_product(x,now).items() if k!="bit"},owned=bool(owned&x["bit"]),equipped=bool(equipped&x["bit"])) for x in WINTER_ITEMS],
         achievements=[dict(a,earned=score>=a["score"]) for a in WINTER_AWARDS]+[dict(name="Семь зимних дней",days=7,earned=gifts>=7)],
         gift_days=gifts,titles=WINTER_TITLES if active else {},promo_code="NEWYEAR2027" if promo and active_campaign(promo,now) else None)
 
@@ -2303,8 +2367,8 @@ def action(db,uid,p,data,now):
         if not item:raise GameError("Предмет не найден.")
         key=item["id"]
         if cmd=="decor_buy":
-            if key in p["decor_owned"] or item["price"] is None or p["subs"]<item["followers"] or p["cash"]<item["price"]:raise GameError("Покупка недоступна.")
-            p["cash"]-=item["price"];p["decor_owned"].append(key)
+            if key in p["decor_owned"] or item["price"] is None or p["subs"]<item["followers"] or p["cash"]<weekend_price(item,now):raise GameError("Покупка недоступна.")
+            p["cash"]-=weekend_price(item,now);p["decor_owned"].append(key)
         elif key not in p["decor_owned"]:raise GameError("Сначала открой предмет.")
         p["decor_equipped"][item["slot"]]=key
         return "Студия обновлена!"
@@ -2320,8 +2384,8 @@ def action(db,uid,p,data,now):
     if cmd=="hire":
         role=lookup(TEAM,data.get("item"))
         if not role or hired(p,role["id"]) or p["subs"]<role["followers"]:raise GameError("Сотрудник недоступен или уже в команде.")
-        if p["cash"]<role["price"]:raise GameError("Не хватает игровых денег.")
-        p["cash"]-=role["price"]
+        if p["cash"]<weekend_price(role,now):raise GameError("Не хватает игровых денег.")
+        p["cash"]-=weekend_price(role,now)
         p["team"].append(role["id"])
         return role["name"]+" в твоей команде!"
     if cmd=="studio_theme":
@@ -2389,6 +2453,7 @@ def action(db,uid,p,data,now):
         if p.get("paid_income_units",0)>0:
             p["paid_income_units"]-=1
             v["rpm"]*=2
+        if judgment_day(now):v["rpm"]*=1.25
         p["posts"].insert(0,v)
         season_score(db,uid,p,g["id"],now)
         p["genre_xp"][g["id"]]=p["genre_xp"].get(g["id"],0)+1
@@ -2444,7 +2509,7 @@ def action(db,uid,p,data,now):
         v=next((v for v in p["posts"] if v["id"]==data.get("item")),None)
         if not v or v.get("promoted") or post_finished(v,now) or v["target"]>=MAX_VIEWS:
             raise GameError("Продвижение этого видео уже недоступно.")
-        price=PROMOTION[v["format"]]
+        price=weekend_price({"price":PROMOTION[v["format"]]},now)
         if p["cash"]<price:raise GameError("Не хватает игровых денег.")
         p["cash"]-=price
         remaining=max(0,v["target"]-v["views"])
@@ -2457,8 +2522,8 @@ def action(db,uid,p,data,now):
     if cmd=="buy":
         i=p["gear"]+1
         if i>=len(GEAR) or data.get("item")!=GEAR[i]["id"]:raise GameError("Сначала купи предыдущее улучшение.")
-        if p["cash"]<GEAR[i]["price"]:raise GameError("Не хватает денег.")
-        p["cash"]-=GEAR[i]["price"]
+        if p["cash"]<weekend_price(GEAR[i],now):raise GameError("Не хватает денег.")
+        p["cash"]-=weekend_price(GEAR[i],now)
         p["gear"]=i
         return "Оборудование улучшено."
     if cmd=="daily":
@@ -2601,14 +2666,14 @@ def public_state(db,uid,p,now,message=""):
         q=json.loads(r["data"])
         weekly.append(dict(id=r["uid"],name=q["name"],views=r["week_views"],mine=r["uid"]==uid,place=i,vip=contest_vip(q),appearance=public_appearance(q),vk_profile=vk_profile(r["uid"],q.get("vk_profile"))))
     week_place=db.execute("SELECT COUNT(*) FROM creators WHERE uid LIKE ? AND NOT EXISTS(SELECT 1 FROM admin_bans b WHERE b.uid=creators.uid) AND week_start=? AND week_league=? AND (week_views>? OR (week_views=? AND uid<?))",(scope,wk,league["id"],p["week_views"],p["week_views"],uid)).fetchone()[0]+1 if p["week_views"] else None
-    return dict(player=safe,admin=admin_available(uid),admin_auth=ADMIN_AUTH if admin_available(uid) else None,donation=public_donation(db,uid,p,now),campaigns=public_campaigns(db,uid,p,now),support=public_support(db,uid),genres=GENRES,formats=[dict(f,energy=energy_cost(p,f),base_energy=f["energy"]) for f in FORMATS],gear=GEAR,stages=STAGES,ads=ADS,
-                trends=trend(now),ranking=rank,place=position,incoming=incoming,now=now,energy_period=ENERGY_PERIOD,
-                day_end=(int(now//86400)+1)*86400,milestones=MILESTONES,promotion=PROMOTION,version=23,cover_count=COVER_COUNT,notices=p.get("notices",[]),plaques=[dict(a,earned=a["id"] in p.get("plaques_seen",[]) or p["subs"]>=a["minimum"]) for a in PLAQUES],event=public_event(p),message=message,demo=uid.startswith("demo:"),comments=COMMENTS,
+    return dict(player=safe,admin=admin_available(uid),admin_auth=ADMIN_AUTH if admin_available(uid) else None,donation=public_donation(db,uid,p,now),campaigns=public_campaigns(db,uid,p,now),support=public_support(db,uid),genres=GENRES,formats=[dict(f,energy=energy_cost(p,f),base_energy=f["energy"]) for f in FORMATS],gear=[weekend_product(x,now) for x in GEAR],stages=STAGES,ads=ADS,
+                trends=trend(now),ranking=rank,place=position,incoming=incoming,now=now,energy_period=ENERGY_PERIOD//2 if judgment_day(now) else ENERGY_PERIOD,energy_next_at=weekend_energy_advance(p["energy_at"],ENERGY_PERIOD),weekend_events=weekend_events_public(now),
+                day_end=(int(now//86400)+1)*86400,milestones=MILESTONES,promotion={k:weekend_price({"price":v},now) for k,v in PROMOTION.items()},version=23,cover_count=COVER_COUNT,notices=p.get("notices",[]),plaques=[dict(a,earned=a["id"] in p.get("plaques_seen",[]) or p["subs"]>=a["minimum"]) for a in PLAQUES],event=public_event(p),message=message,demo=uid.startswith("demo:"),comments=COMMENTS,
                 publish_wait=max(0,math.ceil(p["last_publish"]+PUBLISH_COOLDOWN-now)),trend_factor=TREND_FACTOR,boost_factor=BOOST_FACTOR,
                 promotion_factor=PROMOTE_FACTOR,battles=public_battles(db,uid,now),weekly=weekly,week_end=wk+604800,week_place=week_place,
-                specialties=[specialty(p,g["id"]) for g in GENRES],team=TEAM,studio_themes=STUDIO_THEMES,studio_rooms=STUDIO_ROOMS,
+                specialties=[specialty(p,g["id"]) for g in GENRES],team=[weekend_product(x,now) for x in TEAM],studio_themes=STUDIO_THEMES,studio_rooms=STUDIO_ROOMS,
                 winter=public_winter(db,uid,p,now),season_pass=public_pass(db,uid,p,now),
-                profile_items=[dict(i,owned=i["id"] in appearance_owned(p)) for i in PROFILE_ITEMS],ideas=winter_ideas(now),styles=STYLES,series_catalog=SERIES,decor_items=DECOR,season=public_season(db,uid,p,now),brand=public_brand(p,now),tournament=public_tournament(db,uid,now,p),weekly_goal=public_weekly_goal(db,uid,p,now))
+                profile_items=[dict(i,price=weekend_price(i,now) if i["price"] is not None else None,owned=i["id"] in appearance_owned(p)) for i in PROFILE_ITEMS],ideas=winter_ideas(now),styles=STYLES,series_catalog=SERIES,decor_items=[weekend_product(x,now) for x in DECOR],season=public_season(db,uid,p,now),brand=public_brand(p,now),tournament=public_tournament(db,uid,now,p),weekly_goal=public_weekly_goal(db,uid,p,now))
 
 
 def community_status(uid):
