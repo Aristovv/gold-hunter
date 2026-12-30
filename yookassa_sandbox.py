@@ -11,7 +11,7 @@ from urllib.request import Request, build_opener, HTTPRedirectHandler
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlparse
 
-ROOT = Path("/etc/gold-hunter")
+ROOT = Path(os.environ.get("BLOGGER_YOOKASSA_TEST_ROOT", "/etc/gold-hunter"))
 AMOUNT = {"value": "10.00", "currency": "RUB"}
 SHOP = "1585034"
 RETURN = "https://vk.ru/app54946097"
@@ -132,3 +132,4 @@ if __name__ == "__main__":
         sys.exit("YooKassa connection failed; rerun the same command to retry.")
     except (OSError, ValueError, KeyError) as e:
         sys.exit("Sandbox stopped: " + type(e).__name__ + ". Check configuration and payment.")
+

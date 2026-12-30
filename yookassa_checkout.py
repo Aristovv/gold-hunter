@@ -1,10 +1,10 @@
 """Owner-only payment preview, no production fulfillment and no real payments."""
 import os, sqlite3, uuid, time
 from pathlib import Path
-from yookassa_sandbox import config, api, checkout_url, SHOP, RETURN
+from yookassa_sandbox import config, api, checkout_url, SHOP, RETURN, ROOT
 from yookassa_pricing import quote
 
-DB_PATH = Path(os.environ.get('BLOGGER_YOOKASSA_TEST_DB', '/etc/gold-hunter/yookassa-preview.sqlite3'))
+DB_PATH = Path(os.environ.get('BLOGGER_YOOKASSA_TEST_DB', str(ROOT / 'yookassa-preview.sqlite3')))
 
 def enabled():
     return os.environ.get('BLOGGER_YOOKASSA_TEST') == '1'
