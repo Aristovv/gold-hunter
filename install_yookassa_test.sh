@@ -22,7 +22,7 @@ git diff "$base" "$change" -- server.py index.html > "$patchfile"
 git apply --check "$patchfile"
 files=(server.py index.html yookassa_checkout.py yookassa_sandbox.py yookassa_pricing.py)
 override=/etc/systemd/system/gospodstvo.service.d/90-yookassa-test.conf
-private=/var/lib/gospodstvo/yookassa-test
+private=/var/lib/blogger-yookassa-test
 for f in "${files[@]}"; do if [[ -e $f ]]; then cp -a -- "$f" "$backup/$f"; fi; done
 if [[ -e $override ]]; then cp -a -- "$override" "$backup/service.conf"; fi
 mkdir "$backup/stage"
