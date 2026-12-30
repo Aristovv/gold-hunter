@@ -45,6 +45,12 @@ group=$(id -gn gospodstvo)
 install -d -m 700 -o gospodstvo -g "$group" "$private"
 install -m 600 -o gospodstvo -g "$group" /etc/gold-hunter/yookassa-test.env "$private/yookassa-test.env"
 git apply "$patchfile"
+# git apply creates replacement files under the installer umask. Restore the exact previous owner and mode.
+for f in server.py index.html; do
+  chown --reference="$backup/$f" "$f"
+  chmod --reference="$backup/$f" "$f"
+  runuser -u gospodstvo -- test -r "$f"
+done
 for f in yookassa_checkout.py yookassa_sandbox.py yookassa_pricing.py; do install -m 644 "$backup/stage/$f" "$f"; done
 python3 -m py_compile server.py yookassa_checkout.py yookassa_sandbox.py yookassa_pricing.py
 runuser -u gospodstvo -- env BLOGGER_YOOKASSA_TEST_ROOT="$private" BLOGGER_YOOKASSA_TEST=1 PYTHONDONTWRITEBYTECODE=1 python3 -c 'import yookassa_sandbox as y,yookassa_checkout as c; y.config(); d=c.open_db();d.close();print("Sandbox config and database: OK")'
