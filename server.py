@@ -17,6 +17,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qsl, urlencode, urlsplit
 from legal_documents import get_document, document_html
+import yookassa_checkout
+from yookassa_pricing import quote as yookassa_quote
 
 ROOT = Path(__file__).resolve().parent
 DB = Path(os.environ.get("BLOGGER_DB", "/var/lib/gospodstvo/blogger.db"))
@@ -2827,6 +2829,20 @@ class Handler(BaseHTTPRequestHandler):
             self.reply(400,{"error":"Неверная команда"});return
         if not request_allowed(uid,cmd):
             self.reply(429,{"error":"Слишком много запросов. Подожди немного."});return
+        if cmd in ("yoo_test_create","yoo_test_check"):
+            if not yookassa_checkout.enabled() or not admin_available(uid):
+                self.reply(403,{"error":"Тестовые платежи недоступны"});return
+            try:
+                with connect() as db:
+                    if banned(db,uid):self.reply(403,{"error":"Тестовые платежи недоступны"});return
+                item=lookup(DONATE_CATALOG,data.get("sku")) if cmd=="yoo_test_create" else None
+                if cmd=="yoo_test_create" and (not item or (item.get("season_pass") and not winter_active(time.time()))):
+                    self.reply(409,{"error":"Товар недоступен"});return
+                result=yookassa_checkout.process(uid,cmd.removeprefix("yoo_test_"),data.get("token"),item,black_friday(time.time()))
+                self.reply(200,result)
+            except (ValueError,TypeError,AttributeError,KeyError,OSError,sqlite3.Error):
+                self.reply(409,{"error":"Тестовый заказ не обработан. Проверь настройки или повтори запрос."})
+            return
         if cmd=="community_status":
             self.reply(200,community_status(uid));return
         now=time.time()
@@ -2872,6 +2888,8 @@ class Handler(BaseHTTPRequestHandler):
                 db.commit()
                 db.execute("BEGIN")
                 result=public_state(db,uid,p,now,msg)
+                if yookassa_checkout.enabled() and admin_available(uid):
+                    result["yookassa_test"]=[dict(yookassa_quote(i,black_friday(now)),name=i["name"]) for i in DONATE_CATALOG if not i.get("season_pass") or winter_active(now)]
                 result["contest"]=public_contest(db,uid,now)
                 result["referral"]=referral_state(db,uid)
                 result["social"]=social_state(db,uid,now)

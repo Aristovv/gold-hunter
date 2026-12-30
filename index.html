@@ -1694,6 +1694,28 @@ function showPass(refresh=false,force=false){
 let donationTab='all',giftRecipient='';
 document.addEventListener('click',e=>{const el=e.target.closest('[data-action="paid_energy_use"]');if(!el)return;e.preventDefault();e.stopImmediatePropagation();if(!el.disabled)api('paid_energy_use');},true);
 document.addEventListener('click',e=>{const el=e.target.closest('[data-action="donation_tab"]');if(!el)return;e.preventDefault();e.stopImmediatePropagation();donationTab=el.dataset.item;render();requestAnimationFrame(()=>document.querySelector('.donate-shop')?.scrollIntoView({block:'start'}));},true);
+let yooTestOrder=null,yooTestBusy=false,yooTestSku='';
+const yooTestStorage='blogger-yoo-test:'+new URLSearchParams(launch).get('vk_user_id');
+try{let saved=JSON.parse(localStorage.getItem(yooTestStorage)||'null');if(saved&&typeof saved.token==='string'&&typeof saved.sku==='string'){yooTestOrder=saved;yooTestSku=saved.sku}}catch{}
+function rememberYooTest(){try{if(yooTestOrder){const {token,sku,status,name,amount}=yooTestOrder;localStorage.setItem(yooTestStorage,JSON.stringify({token,sku,status,name,amount}));}else localStorage.removeItem(yooTestStorage)}catch{}}
+function yooTestPanel(){
+ const items=data?.yookassa_test;if(!Array.isArray(items)||!items.length)return '';
+ if(!items.some(x=>x.sku===yooTestSku))yooTestSku=items[0].sku;
+ const item=items.find(x=>x.sku===yooTestSku),o=yooTestOrder;
+ const rub=k=>number(k/100)+' ₽';
+ const statuses={pending:'Ожидает тестовой оплаты',succeeded:'Тестовая покупка подтверждена',canceled:'Тестовая покупка отменена'};
+ const safe=o?.checkout_url&&/^https:\/\/(?:[a-z0-9-]+\.)*(?:yoomoney|yookassa)\.ru\//i.test(o.checkout_url);
+ return '<section class="card" style="padding:16px;margin:12px 0;border-color:#65d8c6"><h3>ЮKassa · тестовый магазин</h3><p class="subtext">Только для администратора. Реальные деньги и игровые награды не начисляются.</p><label for="yoo-test-sku">Товар</label><select id="yoo-test-sku" '+(yooTestBusy||o&&o.status==='pending'?'disabled':'')+'>'+items.map(x=>'<option value="'+esc(x.sku)+'" '+(x.sku===yooTestSku?'selected':'')+'>'+esc(x.name)+' · '+rub(x.price_kopeks)+'</option>').join('')+'</select><div class="split" style="margin:12px 0"><span>К оплате</span><strong>'+(item.discount?'<s>'+rub(item.original_price_kopeks)+'</s> ':'')+rub(item.price_kopeks)+'</strong></div>'+(o?'<p>'+esc(o.name||'Тестовый заказ')+' · '+esc(o.amount||'—')+' ₽</p><p>'+esc(statuses[o.status]||'Заказ создаётся')+'</p>':'')+(safe&&o.status==='pending'?'<a class="secondary" style="display:block;text-align:center;margin:8px 0" href="'+esc(o.checkout_url)+'" target="_blank" rel="noopener noreferrer">Открыть тестовую оплату</a>':'')+'<button class="main-btn" data-action="yoo_test_create" '+(yooTestBusy||o&&o.status==='pending'?'disabled':'')+'>'+(o&&!o.status?'Повторить создание':'Создать тестовый заказ')+'</button>'+(o?'<button class="secondary" data-action="yoo_test_check" '+(yooTestBusy?'disabled':'')+'>Проверить оплату</button>':'')+'</section>';
+}
+async function yooTestRequest(kind){
+ if(yooTestBusy||!data?.yookassa_test||!launch)return;
+ if(kind==='create'&&(!yooTestOrder||['succeeded','canceled'].includes(yooTestOrder.status)))yooTestOrder={token:demoId(),sku:yooTestSku};
+ const o=yooTestOrder;if(!o)return;rememberYooTest();
+ yooTestBusy=true;render();
+ try{const r=await fetch('/api/blogger',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'yoo_test_'+kind,launch,token:o.token,sku:o.sku})});const j=await r.json();if(!r.ok||j.test!==true)throw new Error(j.error||'Ошибка тестовой оплаты');yooTestOrder=j;rememberYooTest();if(j.simulated_fulfillment)toast('Тест пройден · игровой баланс не изменён');}catch(e){toast(e.message,true);}finally{yooTestBusy=false;render();}
+}
+document.addEventListener('change',e=>{if(e.target.id==='yoo-test-sku'&&!yooTestBusy){yooTestSku=e.target.value;if(yooTestOrder&&!yooTestOrder.status){yooTestOrder=null;rememberYooTest()}render();}});
+
 function donationPanel(){
  const d=data.donation;if(!d)return headerTitle('Донат','Магазин пока недоступен.');
  const tabs=[['all','Обзор'],['bundles','Наборы'],['cash','Валюта'],['vip','VIP'],['energy','Энергия'],['income','Ускорители'],['gifts','Подарки'],['style','Оформление'],['season','Сезон'],['history','История']];
@@ -1712,7 +1734,7 @@ function donationPanel(){
  const rest=d.catalog.filter(i=>!i.vip_repeat&&!i.income_units&&!i.energy_units&&!i.cash&&!i.vip&&!i.profile_slot&&!i.season_pass&&!['creator','winter'].includes(i.collection));
  const section=(title,detail='')=>'<div class="donate-section"><h3>'+title+'</h3>'+(detail?'<small>'+detail+'</small>':'')+'</div>';
  const vipCard=vip?'<article class="card donate-vip-card"><div class="donate-vip-top"><div><span class="donate-vip-label">VIP</span><h3>'+esc(vip.name)+'</h3><p>'+esc(vip.desc)+'</p></div><div class="donate-vip-art"><div class="donate-vip-orbit"></div><div class="donate-vip-orbit"></div>'+donateIcon(vip)+'</div></div><div class="donate-vip-bottom"><small>Разовая покупка<br>Без ежемесячной оплаты</small>'+donateButton(vip,enabled)+'</div></article>':'';
- return '<section class="donate-shop">'+(data.weekend_events?.active==='black_friday'?weekendEventBanner(true):'')+'<div class="rd-donate-heading"><h2>Покупки за голоса</h2></div>'+
+ return '<section class="donate-shop">'+yooTestPanel()+(data.weekend_events?.active==='black_friday'?weekendEventBanner(true):'')+'<div class="rd-donate-heading"><h2>Покупки за голоса</h2></div>'+
  '<div class="donate-status '+(d.mode==='live'?'live':d.mode==='test'?'test':'off')+'"><span class="donate-status-dot" aria-hidden="true"></span>'+(d.mode==='test'?'Тестовый режим · игровой баланс не изменяется':enabled?'Оплата голосами ВКонтакте':'Оплата пока выключена')+'</div>'+
  (d.debt?'<div class="card"><strong>Остаток возврата: '+money(d.debt)+'</strong><p class="tiny">Погашается из следующих начислений игровых рублей.</p></div>':'')+nav+(donationTab==='all'?'<div class="rd-donate-overview"><button data-action="donation_tab" data-item="cash"><strong>Игровые рубли</strong><small>Пополнить баланс</small><span>›</span></button><button data-action="donation_tab" data-item="style"><strong>Рамки и оформление</strong><small>Выбрать свой стиль</small><span>›</span></button></div>'+passEntry(true):'')+(show('vip')?vipCard+vipTerms.map(i=>'<article class="card donate-item donate-vip-term vip-days-'+i.vip_days+'"><div class="donate-icon">👑</div><div class="grow"><h3>'+esc(i.name)+'</h3><div class="subtext">'+esc(i.desc)+'</div></div>'+donateButton(i,enabled)+'</article>').join(''):'')+(show('season')?passEntry(true):'')+
  (show('bundles')&&bundles.length?section('Эксклюзивные наборы','Разовая покупка')+bundles.map((i,n)=>'<article class="card donate-item donate-bundle bundle-'+n+'"><div class="donate-icon">'+(['🚀','🌟','💎'][n]||'🎁')+'</div><div class="grow"><h3>'+esc(i.name)+'</h3><div class="subtext">'+esc(i.desc)+'</div></div>'+donateButton(i,enabled)+'</article>').join(''):'')+
@@ -2393,6 +2415,7 @@ document.addEventListener('click',async e=>{const b=e.target.closest('button');i
  if(b.dataset.format){format=b.dataset.format;drawModal();return}
  const a=b.dataset.action;if(!a)return;
  if(a==='legal_open'){await showLegal(b.dataset.item);return}
+ if(a==='yoo_test_create'||a==='yoo_test_check'){await yooTestRequest(a==='yoo_test_create'?'create':'check');return}
  if(a==='donate_buy'){await buyDonation(b.dataset.item);return}
  if(a==='support_open'||a==='support_report'){supportDraft={category:a==='support_report'?'report':b.dataset.item==='payment'?'payment':'technical',body:'',target:a==='support_report'?b.dataset.item:''};supportPending=null;showSupport();return}
  if(a==='support_clear_target'){supportDraft.target='';showSupport();return}
