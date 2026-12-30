@@ -237,7 +237,7 @@ ADMIN_KEY=os.environ.get("BLOGGER_ADMIN_KEY","")
 # Explicit operator opt-in: VK-only mode relies on verified launch signatures.
 ADMIN_AUTH=os.environ.get("BLOGGER_ADMIN_AUTH","key")
 PAYMENT_SECRET=os.environ.get("VK_PAYMENT_SECRET",SECRET)
-PAYMENT_MODE=os.environ.get("BLOGGER_PAYMENT_MODE","off")
+PAYMENT_MODE="off"  # Legacy VK purchases disabled; existing receipts remain refundable.
 PAYMENT_TEST_IDS=vk_ids(os.environ.get("BLOGGER_PAYMENT_TEST_IDS",""))|ADMIN_IDS
 
 DONATE_CATALOG=[
@@ -372,6 +372,8 @@ def collect_debt(p):
         p["cash"]-=amount
         p["donation_debt"]=debt-amount
 
+PAID_GIFT_PRODUCTS={"5000":(5000,0,0,29),"20000":(20000,0,0,89),"50000":(50000,0,0,179),"vip7":(0,7,0,49),"vip30":(0,30,0,149),"energy3":(0,0,3,29),"energy10":(0,0,10,79)}
+
 def paid_gift_item(db,uid,sku):
     m=re.fullmatch(r"gift_(5000|20000|50000|vip7|vip30|energy3|energy10)_([1-9][0-9]{0,18})",sku)
     if not m:return None
@@ -381,7 +383,7 @@ def paid_gift_item(db,uid,sku):
     if not db.execute("SELECT 1 FROM social_friends WHERE a=? AND b=? AND status='accepted'",(a,b)).fetchone():return None
     if not db.execute("SELECT 1 FROM creators WHERE uid=?",(target,)).fetchone():return None
     kind=m[1]
-    cash,days,energy,price={"5000":(5000,0,0,29),"20000":(20000,0,0,89),"50000":(50000,0,0,179),"vip7":(0,7,0,49),"vip30":(0,30,0,149),"energy3":(0,0,3,29),"energy10":(0,0,10,79)}[kind]
+    cash,days,energy,price=PAID_GIFT_PRODUCTS[kind]
     name=f"{cash} рублей" if cash else f"VIP {days} дней" if days else f"Энергия ×{energy}"
     return dict(id=sku,name="Подарок: "+name,price=price,cash=cash,decor=[],vip=False,gift_target=target,vip_days=days,energy_units=energy)
 
@@ -454,7 +456,8 @@ def weekend_energy_advance(start,units):
 def public_donation(db,uid,p,now=None):
     now=time.time() if now is None else now
     rows=db.execute("SELECT sku,price,state,mode,updated FROM donation_orders WHERE receiver=? ORDER BY id DESC LIMIT 10",(uid,))
-    return dict(mode=payment_mode(uid),catalog=[dict(i,price=weekend_price(i,now),original_price=i["price"],discount=weekend_discount(i) if black_friday(now) else 0,owned=purchase_owned(p,i),available=not i.get("season_pass") or winter_active(now)) for i in DONATE_CATALOG],
+    return dict(mode=payment_mode(uid),catalog=[dict(i,price=weekend_price(i,now),original_price=i["price"],discount=weekend_discount(i) if black_friday(now) else 0,rub_quote=yookassa_quote(i,black_friday(now)),owned=purchase_owned(p,i),available=not i.get("season_pass") or winter_active(now)) for i in DONATE_CATALOG],
+                gift_quotes={k:yookassa_quote(dict(id=k,price=v[3]),black_friday(now)) for k,v in PAID_GIFT_PRODUCTS.items()},
                 debt=p.get("donation_debt",0),orders=[dict(r) for r in rows])
 
 def payment_error(code,message,critical=True):
@@ -2835,7 +2838,8 @@ class Handler(BaseHTTPRequestHandler):
             try:
                 with connect() as db:
                     if banned(db,uid):self.reply(403,{"error":"Тестовые платежи недоступны"});return
-                item=lookup(DONATE_CATALOG,data.get("sku")) if cmd=="yoo_test_create" else None
+                    sku=data.get("sku")
+                    item=(lookup(DONATE_CATALOG,sku) or paid_gift_item(db,uid,sku)) if cmd=="yoo_test_create" and isinstance(sku,str) else None
                 if cmd=="yoo_test_create" and (not item or (item.get("season_pass") and not winter_active(time.time()))):
                     self.reply(409,{"error":"Товар недоступен"});return
                 result=yookassa_checkout.process(uid,cmd.removeprefix("yoo_test_"),data.get("token"),item,black_friday(time.time()))
