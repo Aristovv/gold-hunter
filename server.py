@@ -2774,6 +2774,28 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         target=urlsplit(self.path)
         path=target.path
+        # Public, immutable cosmetic images: exact catalog IDs only; no player state.
+        if path=="/api/blogger" and target.query.startswith("frame="):
+            try:
+                pairs=parse_qsl(target.query,keep_blank_values=True,max_num_fields=3)
+                args=dict(pairs)
+                if len(args)!=len(pairs) or set(args)-{"frame","v"}:
+                    raise ValueError()
+                frame=args.get("frame","")
+                if not any(i["slot"]=="frame" and i["id"]==frame for i in PROFILE_ITEMS):
+                    self.reply(404,{"error":"Рамка не найдена"});return
+                asset=ROOT/"frames"/(frame+".webp")
+                if not asset.is_file():
+                    self.reply(404,{"error":"Рамка не найдена"});return
+                self.send_response(200)
+                self.send_header("Content-Type","image/webp")
+                self.send_header("Cache-Control","public, max-age=86400")
+                self.send_header("X-Content-Type-Options","nosniff")
+                body=asset.read_bytes()
+                self.send_header("Content-Length",str(len(body)))
+                self.end_headers();self.wfile.write(body);return
+            except ValueError:
+                self.reply(400,{"error":"Неверный запрос"});return
         # Public, read-only legal pages: no login, no DB writes, no payment code.
         if path in ("/privacy","/rules","/api/blogger/legal") or (path in ("/","/index.html","/api/blogger") and target.query.startswith("legal=")):
             try:
